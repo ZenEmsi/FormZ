@@ -21,7 +21,8 @@ public sealed interface ContentDefinition {
 
     record Furniture(String id, String name, String description, String model, String texture,
                      HeightMode height, List<Box> collision, Box hitbox, SittingConfig sitting,
-                     BodyLockConfig bodyLock, String sound, List<Action> onUse) implements ContentDefinition {
+                     BodyLockConfig bodyLock, String sound, List<Action> onUse, Size size)
+            implements ContentDefinition {
         public Furniture {
             collision = List.copyOf(collision);
             onUse = List.copyOf(onUse);

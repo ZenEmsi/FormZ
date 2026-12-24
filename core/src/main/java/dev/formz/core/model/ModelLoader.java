@@ -15,6 +15,11 @@ public final class ModelLoader {
 
     private ModelLoader() {}
 
+    /** Geometry of an in-memory Java JSON model, for previews. */
+    public static Mesh javaModel(com.google.gson.JsonObject model) throws FormzException {
+        return CubeModelLoader.javaJson(model);
+    }
+
     public static Mesh load(Path file, Path packRoot) throws FormzException {
         String name = file.getFileName().toString().toLowerCase();
         try {

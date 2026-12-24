@@ -2,6 +2,7 @@ package dev.formz.fabric.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.formz.core.FormzException;
+import dev.formz.core.editor.FurnitureDraft;
 import dev.formz.fabric.FormzContent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -73,6 +74,8 @@ public final class FormzScreen extends Screen {
         addRenderableWidget(search);
         addRenderableWidget(Button.builder(Component.translatable("formz.menu.reload"), b -> reload())
                 .bounds(left() + 6, top() + HEIGHT - 24, LEFT_WIDTH - 12, 18).build());
+        addRenderableWidget(Button.builder(Component.translatable("formz.menu.editor"), b -> openEditor())
+                .bounds(left() + 6, top() + HEIGHT - 46, LEFT_WIDTH - 12, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("formz.menu.favorite"), b -> toggleFavorite())
                 .bounds(infoX(), top() + HEIGHT - 24, INFO_WIDTH, 18).build());
     }
@@ -111,6 +114,20 @@ public final class FormzScreen extends Screen {
     private int maxScroll() {
         int rows = packList() ? shownPacks().size() : (shown().size() + COLUMNS - 1) / COLUMNS;
         return Math.max(0, rows - ROWS);
+    }
+
+    /** Edits the selected piece if the editor made it, otherwise continues the open draft. */
+    private void openEditor() {
+        try {
+            if (selected != null && selected.packId().equals(FurnitureDraft.PACK_ID)
+                    && selected.kind() == FormzContent.Kind.FURNITURE) {
+                FormzEditorScreen.open(selected.id());
+            }
+            minecraft.gui.setScreen(new FormzEditorScreen());
+        } catch (FormzException e) {
+            LoggerFactory.getLogger("FormZ").error(e.getMessage(), e);
+            setStatus(Component.literal(e.getMessage()));
+        }
     }
 
     private void reload() {

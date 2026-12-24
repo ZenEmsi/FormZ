@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.formz.core.FormzException;
 import dev.formz.core.content.ContentDefinition;
+import dev.formz.core.content.Size;
 import dev.formz.core.io.Json;
 import dev.formz.core.io.SafePaths;
 import dev.formz.core.pack.PackLoader;
@@ -71,9 +72,21 @@ public final class AssetWriter {
                     String name = blockPath.apply(registryName(pack.metadata().id(), d.id()));
                     empty.remove(name);
                     texture(pack.root(), d.texture(), assets.resolve("textures/block/" + name + ".png"));
-                    put(assets.resolve("models/block/" + name + ".json"),
-                            model(pack.root(), d, "formz:block/" + name, name, warnings));
-                    put(assets.resolve("blockstates/" + name + ".json"), blockstate("formz:block/" + name));
+                    JsonObject whole = model(pack.root(), d, "formz:block/" + name, name, warnings);
+                    Size size = d instanceof ContentDefinition.Furniture f ? f.size() : Size.ONE;
+                    if (size.cells() > 1 && whole.has("elements")) {
+                        JsonArray elements = whole.getAsJsonArray("elements");
+                        for (int cell = 0; cell < size.cells(); cell++) {
+                            JsonObject part = whole.deepCopy();
+                            part.add("elements", ModelSlicer.slice(elements, size, cell));
+                            put(assets.resolve("models/block/" + name + "/c" + cell + ".json"), part);
+                        }
+                        whole.add("elements", ModelSlicer.shrink(elements, size));
+                        put(assets.resolve("blockstates/" + name + ".json"), cellStates("formz:block/" + name, size));
+                    } else {
+                        put(assets.resolve("blockstates/" + name + ".json"), blockstate("formz:block/" + name));
+                    }
+                    put(assets.resolve("models/block/" + name + ".json"), whole);
                     put(assets.resolve("items/" + name + ".json"), itemDefinition("formz:block/" + name));
                     language.addProperty("block.formz." + name, d.name());
                 }
@@ -181,6 +194,22 @@ public final class AssetWriter {
             variant.addProperty("model", model);
             if (turn > 0) variant.addProperty("y", turn * 90);
             variants.add("facing=" + FACINGS[turn], variant);
+        }
+        JsonObject state = new JsonObject();
+        state.add("variants", variants);
+        return state;
+    }
+
+    /** One variant for every facing and cell; cells the furniture does not use stay invisible. */
+    private static JsonObject cellStates(String model, Size size) {
+        JsonObject variants = new JsonObject();
+        for (int turn = 0; turn < FACINGS.length; turn++) {
+            for (int cell = 0; cell < Size.MAX_CELLS; cell++) {
+                JsonObject variant = new JsonObject();
+                variant.addProperty("model", cell < size.cells() ? model + "/c" + cell : "minecraft:block/air");
+                if (turn > 0) variant.addProperty("y", turn * 90);
+                variants.add("cell=" + cell + ",facing=" + FACINGS[turn], variant);
+            }
         }
         JsonObject state = new JsonObject();
         state.add("variants", variants);

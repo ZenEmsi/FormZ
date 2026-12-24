@@ -148,5 +148,8 @@ public final class PackLoader {
             var mesh = ModelLoader.load(SafePaths.resolve(folder, d.model()), folder);
             mesh.warnings().forEach(w -> warnings.add(where + ": " + w));
         }
+        if (d instanceof ContentDefinition.Furniture f && f.size().cells() > 1) {
+            dev.formz.core.assets.ModelSlicer.check(SafePaths.resolve(folder, d.model()));
+        }
     }
 }

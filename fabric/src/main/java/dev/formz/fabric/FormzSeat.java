@@ -150,7 +150,9 @@ public final class FormzSeat extends Entity {
     @Override
     public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
         if (furniturePos == null) return super.getDismountLocationForPassenger(passenger);
-        BlockPos ahead = furniturePos.relative(front);
+        // Step out from the seat's own column until past the furniture.
+        BlockPos ahead = new BlockPos(getBlockX(), furniturePos.getY(), getBlockZ());
+        for (int i = 0; i <= 6 && level().getBlockState(ahead).is(furniture); i++) ahead = ahead.relative(front);
         boolean clear = level().getBlockState(ahead).getCollisionShape(level(), ahead).isEmpty()
                 && level().getBlockState(ahead.above()).getCollisionShape(level(), ahead.above()).isEmpty();
         return Vec3.atBottomCenterOf(clear ? ahead : furniturePos.above());

@@ -16,6 +16,15 @@ The engine in `core/` does not depend on Minecraft.
 GitHub Actions builds both; the mod JAR is the `formz-mod` artifact of a successful run.
 To build the mod yourself: `cd fabric && gradle build` (Java 25, Gradle 9.6.0).
 
+**Furniture editor (in game):** press **K**, then **Editor**. Build from cubes, pick a material and
+seat height, then **Save and use**. It writes to `FormZ/pack/my_furniture/` and reloads; double-click the
+new piece in the menu to take it. Select a saved piece and press **Editor** to change it. Singleplayer only.
+
+**Big furniture and seats:** `"size": [width, height, depth]` in blocks, up to 6 per side and 36 blocks
+in total. Cubes then use 0 to 16 x size and cannot be rotated; boxes and seat positions are in blocks
+from the placed block. `sitting.disabled_seats` lists seats (from 0) that are off. A click uses the
+nearest seat, or the first free enabled one if that seat is off or taken.
+
 On first start the mod installs the three example packs into `FormZ/pack/`. It never overwrites a
 pack, and `FormZ/examples-installed.txt` stops deleted examples from coming back.
 
@@ -31,7 +40,8 @@ pack, and `FormZ/examples-installed.txt` stops deleted examples from coming back
 | Java API (`FormzApi.onUse`, `onAttack`) | `onUse` tested; `onAttack` not |
 | Multiplayer on a dedicated server, sharing packs with clients | **Not tested / not done** |
 | OBJ, glTF, Blockbench models in game (they show as a plain cube) | **Not done** |
-| Animations, block GUI and states, scripting, in-game editor, importers, pack manager, settings | **Not done** |
+| In-game furniture editor | Save logic tested (engine tests); screen **not tested** |
+| Animations, block GUI and states, scripting, importers, pack manager, settings | **Not done** |
 
 The client test runs on GitHub Actions (`fabric/src/gametest/`).
 

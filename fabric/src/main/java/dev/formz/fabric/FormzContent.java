@@ -5,6 +5,7 @@ import dev.formz.core.assets.AssetWriter;
 import dev.formz.core.content.Box;
 import dev.formz.core.content.ContentDefinition;
 import dev.formz.core.content.HeightMode;
+import dev.formz.core.content.Size;
 import dev.formz.core.content.SlotAllocator;
 import dev.formz.core.pack.PackLoader;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
@@ -174,9 +175,9 @@ public final class FormzContent {
         BLOCKS.forEach((path, block) -> {
             block.content(keys.get(path), byPath.get(path));
             switch (byPath.get(path)) {
-                case ContentDefinition.Furniture f -> block.update(f.collision(), f.hitbox());
-                case ContentDefinition.Block b -> block.update(b.collision(), b.hitbox());
-                case null, default -> block.update(List.<Box>of(), Box.footprint(HeightMode.FULL_BLOCK));
+                case ContentDefinition.Furniture f -> block.update(f.collision(), f.hitbox(), f.size());
+                case ContentDefinition.Block b -> block.update(b.collision(), b.hitbox(), Size.ONE);
+                case null, default -> block.update(List.<Box>of(), Box.footprint(HeightMode.FULL_BLOCK), Size.ONE);
             }
         });
         Path generated = packDirectory.resolveSibling("generated");

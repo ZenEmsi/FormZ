@@ -4,6 +4,7 @@ import dev.formz.fabric.FormzContent;
 import dev.formz.fabric.FormzSeat;
 import dev.formz.fabric.api.FormzApi;
 import dev.formz.fabric.client.FormzClient;
+import dev.formz.fabric.client.FormzEditorScreen;
 import dev.formz.fabric.client.FormzScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -66,7 +67,79 @@ public class FormzClientTest implements FabricClientGameTest {
             context.takeScreenshot("3_world");
 
             gameplay(context, world);
+            editor(context, world);
+            bigFurniture(context, world);
         }
+    }
+
+    /** A two block bench: placing, the switched off seat falling back to seat 1, and breaking. */
+    private static void bigFurniture(ClientGameTestContext context, TestSingleplayerContext world) {
+        context.runOnClient(client -> {
+            try {
+                Path pack = FormzContent.packDirectory().resolve("wide_pack");
+                for (String folder : new String[]{"furniture", "models", "textures"}) {
+                    Files.createDirectories(pack.resolve(folder));
+                }
+                Files.writeString(pack.resolve("pack.json"), "{\"id\":\"wide_pack\",\"name\":\"Wide\","
+                        + "\"author\":\"test\",\"version\":\"1\",\"minecraft\":\"26.3\",\"formz\":\"0.1\"}");
+                Files.writeString(pack.resolve("furniture/bench.json"), "{\"id\":\"bench\",\"name\":\"Bench\","
+                        + "\"model\":\"models/bench.json\",\"texture\":\"textures/bench.png\",\"size\":[2,1,1],"
+                        + "\"sitting\":{\"enabled\":true,\"positions\":[[0.5,0.5,0.5],[1.5,0.5,0.5]],\"disabled_seats\":[1]}}");
+                Files.writeString(pack.resolve("models/bench.json"), "{\"elements\":[{\"from\":[0,0,0],\"to\":[32,8,16],"
+                        + "\"faces\":{\"up\":{\"texture\":\"#0\"},\"north\":{\"texture\":\"#0\"}}}]}");
+                Files.copy(FormzContent.packDirectory().resolve("modern_furniture/textures/sofa.png"),
+                        pack.resolve("textures/bench.png"));
+                FormzContent.reload();
+                client.reloadResourcePacks();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        context.waitTicks(200);
+        String item = context.computeOnClient(client -> BuiltInRegistries.ITEM.getKey(FormzContent.entries().stream()
+                .filter(e -> e.key().equals("wide_pack:bench")).findFirst().orElseThrow().item()).toString());
+        world.getServer().runCommand("gamemode creative @a");
+        world.getServer().runCommand("fill -2 -60 1 3 -58 4 air");
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 0 39");
+        world.getServer().runCommand("item replace entity @a weapon.mainhand with " + item);
+        context.waitTicks(20);
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(15);
+        require(!isAir(world, 0, -60, 2) && !isAir(world, 1, -60, 2), "the bench did not fill both blocks");
+
+        // Look at the second block, whose seat is switched off.
+        world.getServer().runCommand("clear @a");
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 -26.6 26.6");
+        context.waitTicks(20);
+        sit(context, world);
+        double x = world.getServer().computeOnServer(server ->
+                server.getPlayerList().getPlayers().get(0).getVehicle().getX());
+        require(Math.abs(x - 0.5) < 0.001, "the off seat did not fall back to seat 1: " + x);
+        context.takeScreenshot("10_bench");
+
+        world.getServer().runCommand("setblock 1 -60 2 air");
+        context.waitTicks(10);
+        require(isAir(world, 0, -60, 2), "breaking one block left the other behind");
+    }
+
+    private static boolean isAir(TestSingleplayerContext world, int x, int y, int z) {
+        return world.getServer().computeOnServer(server ->
+                server.overworld().getBlockState(new net.minecraft.core.BlockPos(x, y, z)).isAir());
+    }
+
+    /** Builds a chair with the in-game editor, saves it, and places it. */
+    private static void editor(ClientGameTestContext context, TestSingleplayerContext world) {
+        context.runOnClient(client -> client.gui.setScreen(new FormzEditorScreen()));
+        context.waitTicks(5);
+        context.takeScreenshot("8_editor");
+        context.clickScreenButton("formz.editor.save");
+        context.waitTicks(200);
+        context.waitForScreen(FormzScreen.class);
+        require(context.computeOnClient(client -> FormzContent.entries().stream()
+                .anyMatch(e -> e.key().equals("my_furniture:kursi_saya") && e.placeable())),
+                "the editor's chair was not loaded");
+        context.takeScreenshot("9_editor_saved");
+        context.runOnClient(client -> client.gui.setScreen(null));
     }
 
     /** Plays the new features with real key presses: items, an interactive block, sitting and Body Lock. */
