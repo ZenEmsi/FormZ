@@ -24,7 +24,7 @@ import java.util.Set;
 /** Dedicated FormZ content browser. Its list is independent of vanilla Creative Inventory tabs. */
 public final class FormzScreen extends Screen {
     private static final int COLUMNS = 8, ROWS = 5, CELL = 20;
-    private static final int LEFT_WIDTH = 92, INFO_WIDTH = 132, WIDTH = LEFT_WIDTH + COLUMNS * CELL + INFO_WIDTH + 24, HEIGHT = 190;
+    private static final int LEFT_WIDTH = 92, INFO_WIDTH = 132, WIDTH = LEFT_WIDTH + COLUMNS * CELL + INFO_WIDTH + 24, HEIGHT = 282;
     private static final int PANEL = 0xF0202830, BORDER = 0xFF6C7A8A, SLOT = 0xFF39434F, HOVER = 0xFF66788C;
     private static final int TEXT = 0xFFFFFFFF, MUTED = 0xFFB8C2CC, ACCENT = 0xFF91D7FF;
     private static final Set<String> FAVORITES = new LinkedHashSet<>();
@@ -44,6 +44,7 @@ public final class FormzScreen extends Screen {
     private int gridX() { return left() + LEFT_WIDTH + 6; }
     private int gridY() { return top() + 31; }
     private int infoX() { return gridX() + COLUMNS * CELL + 8; }
+    private int inventoryY() { return gridY() + ROWS * CELL + 12; }
 
     /** Compatibility helper used by client game tests and integrations. */
     public int[] cellCenter(int index) {
@@ -157,6 +158,8 @@ public final class FormzScreen extends Screen {
         if (entries.isEmpty() && !(filter == Filter.PACKS && pack.isEmpty())) graphics.text(font, Component.translatable("formz.menu.empty_filtered"), gridX() + 4, gridY() + 6, MUTED);
 
 
+        drawPlayerInventory(graphics);
+
         graphics.fill(infoX(), y + 31, infoX() + INFO_WIDTH, y + HEIGHT - 30, 0xFF293440);
         graphics.outline(infoX(), y + 31, INFO_WIDTH, HEIGHT - 61, BORDER);
         drawDetails(graphics, selected, infoX() + 7, y + 40);
@@ -164,6 +167,32 @@ public final class FormzScreen extends Screen {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }
 
+    private void drawPlayerInventory(GuiGraphicsExtractor graphics) {
+        if (minecraft.player == null) return;
+        int x = gridX(), y = inventoryY();
+        graphics.text(font, Component.translatable("formz.menu.inventory"), x, y - 11, MUTED);
+        Inventory inventory = minecraft.player.getInventory();
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                int slot = 9 + row * 9 + col;
+                drawInventorySlot(graphics, inventory.getItem(slot), x + col * CELL, y + row * CELL);
+            }
+        }
+        int hotbarY = y + 3 * CELL + 6;
+        for (int col = 0; col < 9; col++) {
+            drawInventorySlot(graphics, inventory.getItem(col), x + col * CELL, hotbarY);
+        }
+    }
+
+    private void drawInventorySlot(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y) {
+        boolean selectedSlot = minecraft.player != null && x == gridX() + minecraft.player.getInventory().getSelectedSlot() * CELL
+                && y == inventoryY() + 3 * CELL + 6;
+        graphics.fill(x, y, x + CELL - 1, y + CELL - 1, selectedSlot ? HOVER : SLOT);
+        if (!stack.isEmpty()) {
+            graphics.item(stack, x + 2, y + 2);
+            graphics.itemDecorations(font, stack, x + 2, y + 2);
+        }
+    }
     private void drawDetails(GuiGraphicsExtractor g, FormzContent.Entry e, int x, int y) {
         if (e == null) { g.text(font, Component.translatable("formz.menu.select"), x, y, MUTED); return; }
         g.text(font, font.plainSubstrByWidth(e.name(), INFO_WIDTH - 14), x, y, TEXT);
@@ -204,14 +233,39 @@ public final class FormzScreen extends Screen {
         return super.mouseClicked(event, doubleClick);
     }
 
-    private void give(ItemStack stack) {
+    private void give(ItemStack source) {
         if (minecraft.player == null) { setStatus(Component.translatable("formz.menu.need_world")); return; }
         if (!minecraft.player.hasInfiniteMaterials()) { setStatus(Component.translatable("formz.menu.creative_only")); return; }
-        Inventory inventory = minecraft.player.getInventory(); int target = inventory.getSelectedSlot();
-        for (int slot = 0; slot < 9; slot++) if (inventory.getItem(slot).isEmpty()) { target = slot; break; }
-        inventory.setItem(target, stack.copy()); minecraft.gameMode.handleCreativeModeItemAdd(stack, 36 + target);
-    }
 
+        Inventory inventory = minecraft.player.getInventory();
+        int amount = Math.min(source.getMaxStackSize(), 64);
+        int target = -1;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack existing = inventory.getItem(slot);
+            if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, source)
+                    && existing.getCount() < existing.getMaxStackSize()) {
+                target = slot;
+                break;
+            }
+        }
+        if (target < 0) {
+            for (int slot = 0; slot < 36; slot++) {
+                if (inventory.getItem(slot).isEmpty()) { target = slot; break; }
+            }
+        }
+        if (target < 0) { setStatus(Component.translatable("formz.menu.inventory_full")); return; }
+
+        ItemStack placed = inventory.getItem(target);
+        if (placed.isEmpty()) {
+            placed = source.copy();
+            placed.setCount(amount);
+        } else {
+            placed.grow(Math.min(amount, placed.getMaxStackSize() - placed.getCount()));
+        }
+        inventory.setItem(target, placed);
+        minecraft.gameMode.handleCreativeModeItemAdd(placed, target < 9 ? 36 + target : target);
+        setStatus(Component.translatable("formz.menu.added_to_inventory"));
+    }
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         int step = scrollY > 0 ? -1 : 1; List<FormzContent.Entry> entries = shown();
         scroll = Math.max(0, Math.min(scroll + step, Math.max(0, (entries.size() + COLUMNS - 1) / COLUMNS - ROWS))); return true;
