@@ -82,6 +82,39 @@ public class FormzClientTest implements FabricClientGameTest {
             var store=new ProjectStore(packs);
             context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             context.waitTicks(5);
+            var packStore=new dev.formz.core.studio.PackWorkspaceStore(packs);
+            var browseDir=java.nio.file.Files.createTempDirectory("FormZ browse test ");
+            var archive=browseDir.resolve("Test Pack.formz");
+            packStore.export("modern_furniture",archive);
+            studioButton(context,"Import Pack",false);
+            studioPath(context,archive);
+            studioButton(context,"Open",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Review Pack Import")),
+                    "Archive browser did not open the import review");
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("New namespace")){box.setValue("import_browse_test");return;}
+                throw new AssertionError("Import conflict field missing");
+            });
+            studioButton(context,"Import as Copy",false);
+            require(java.nio.file.Files.isRegularFile(packs.resolve("import_browse_test/pack.json")),"Browser import failed");
+            studioButton(context,"Dashboard",false);
+            studioButton(context,"Open Existing",false);
+            studioButton(context,"Browse Folder",false);
+            studioPath(context,packs.resolve("modern_furniture"));
+            studioButton(context,"Use Folder",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Pack Workspace")),
+                    "Folder browser did not open the pack workspace");
+            studioButton(context,"Dashboard",false);
+            studioButton(context,"Open Existing",false);
+            studioButton(context,"Browse Folder",false);
+            studioPath(context,browseDir);
+            studioButton(context,"Use Folder",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("FormZ Packs")),
+                    "Invalid folder should return to the dashboard");
+            packStore.trash("import_browse_test");
+            java.nio.file.Files.delete(archive);java.nio.file.Files.delete(browseDir);
+            context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             studioButton(context,"Create New Pack",false);
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
@@ -181,6 +214,14 @@ public class FormzClientTest implements FabricClientGameTest {
     private static boolean studioVisible(ClientGameTestContext context,String label) {
         return context.computeOnClient(c->c.gui.screen().children().stream()
                 .anyMatch(child->child instanceof Button b && b.getMessage().getString().startsWith(label)));
+    }
+    private static void studioPath(ClientGameTestContext context,java.nio.file.Path path) {
+        context.runOnClient(c->{
+            for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                    && box.getMessage().getString().equals("Folder path")){box.setValue(path.toString());return;}
+            throw new AssertionError("File browser path field missing");
+        });
+        studioButton(context,"Go",false);
     }
     private static void studioButton(ClientGameTestContext context,String label,boolean prefix) {
         context.runOnClient(c->{

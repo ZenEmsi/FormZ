@@ -64,15 +64,19 @@ final class StudioAssets extends Screen {
         btn("Prev",x,168,48,()->{page=Math.max(0,page-1); refresh();});
         btn("Next",x+52,168,48,()->{page++; refresh();});
         btn("Import",x+104,168,58,()->{
-            var source=StudioFiles.choose(false,null); if(source==null)return;
-            try {selected=store.importAsset(namespace,source,textures); message="Imported "+selected; inspect();}
-            catch(FormzException e){message=e.getMessage();} refresh();
+            boolean texture=textures;
+            StudioFiles.open(this,"Import Asset",source->{
+                try {selected=store.importAsset(namespace,source,texture); message="Imported "+selected; inspect();}
+                catch(FormzException e){message=e.getMessage();}
+            },texture?new String[]{".png"}:new String[]{".json",".bbmodel",".obj",".glb",".gltf"});
         });
         btn("Replace",x+166,168,64,()->{
             if(selected.isEmpty())return;
-            var source=StudioFiles.choose(false,null); if(source==null)return;
-            try {store.replaceAsset(namespace,selected,source,textures); message="Asset replaced"; inspect();}
-            catch(FormzException e){message=e.getMessage();} refresh();
+            boolean texture=textures;
+            StudioFiles.open(this,"Replace Asset",source->{
+                try {store.replaceAsset(namespace,selected,source,texture); message="Asset replaced"; inspect();}
+                catch(FormzException e){message=e.getMessage();}
+            },texture?new String[]{".png"}:new String[]{".json",".bbmodel",".obj",".glb",".gltf"});
         });
         btn(armed?"Confirm":"Remove",x+234,168,66,()->{
             if(selected.isEmpty())return;

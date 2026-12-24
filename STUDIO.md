@@ -12,6 +12,12 @@ Import Pack validates a .formz or supported archive before installation and
 shows its contents. A namespace conflict can be resolved by importing under
 a new namespace. Missing resources and dependencies are reported before import.
 
+Import, Browse Folder, Export, and asset selection use the in-game file browser.
+Enter a full path and choose Go, or select a drive and navigate folders. Use
+Open to enter a selected folder or open an archive. In folder mode, Use Folder
+selects the highlighted folder or the current location. Export asks before
+replacing an existing file.
+
 Each workspace has an overview and separate Items, Blocks, Furniture and Assets
 views. Create New opens the Content Editor with the current pack selected.
 Search, sort and multi-select operate within that pack. Asset Editor supports

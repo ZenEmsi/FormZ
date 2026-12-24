@@ -44,9 +44,10 @@ final class PackAssetScreen extends Screen {
     @Override protected void init() {
         btn("Back",8,55,this::onClose);
         btn("Replace",67,70,()->{
-            var source=StudioFiles.choose(false,null);if(source==null)return;
-            try {packs.projects().replaceAsset(id,path,source,texture);message="Asset replaced.";load();}
-            catch(FormzException e){message=e.getMessage();}
+            StudioFiles.open(this,"Replace Asset",source->{
+                try {packs.projects().replaceAsset(id,path,source,texture);message="Asset replaced.";load();}
+                catch(FormzException e){message=e.getMessage();}
+            },texture?new String[]{".png"}:new String[]{".json",".bbmodel",".obj",".glb",".gltf"});
         });
         btn("Validate",141,70,()->{
             try {packs.projects().validateAsset(id,path,texture);message="Asset is valid.";}

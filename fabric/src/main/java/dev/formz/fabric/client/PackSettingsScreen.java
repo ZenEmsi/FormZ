@@ -51,7 +51,8 @@ final class PackSettingsScreen extends Screen {
         field("Author",author,132,s->author=s);
         field("Version",version,166,s->version=s);
         int half=(w()-8)/3;
-        btn(icon==null?"Choose Icon":"Icon Selected",x(),192,half,()->{Path p=StudioFiles.choose(false,null);if(p!=null){icon=p;clearWidgets();init();}});
+        btn(icon==null?"Choose Icon":"Icon Selected",x(),192,half,()->
+                StudioFiles.open(this,"Choose Pack Icon",p->icon=p,".png"));
         btn(existing==null?"Create & Open":"Save",x()+half+4,192,half,this::save);
         btn("Back",x()+2*(half+4),192,half,this::onClose);
     }

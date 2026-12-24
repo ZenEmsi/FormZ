@@ -77,13 +77,16 @@ public final class StudioScreen extends Screen {
         visible=List.copyOf(result);page=Math.min(page,Math.max(0,(visible.size()-1)/rows()));
     }
     private void chooseFolder() {
-        var folder=StudioFiles.chooseFolder();if(folder==null){message="Folder selection cancelled.";return;}
-        try {open(packs.openFolder(folder).id());} catch(FormzException e){message=e.getMessage();refresh();}
+        StudioFiles.folder(this,"Browse Pack Folder",folder->{
+            try {open(packs.openFolder(folder).id());} catch(FormzException e){message=e.getMessage();}
+        });
     }
     private void export() {
         if(selectedPack()==null)return;
-        var file=StudioFiles.choose(true,selected+".formz");if(file==null)return;
-        try {packs.export(selected,file);message="Pack exported.";} catch(FormzException e){message=e.getMessage();}
+        String id=selected;
+        StudioFiles.save(this,"Export Pack",id+".formz",file->{
+            try {packs.export(id,file);message="Pack exported.";} catch(FormzException e){message=e.getMessage();}
+        },".formz",".zip");
     }
     private void duplicate() {
         if(selectedPack()==null)return;
@@ -109,9 +112,8 @@ public final class StudioScreen extends Screen {
             else {choosing=true;recent=false;selected="";query="";page=0;message="Select a pack or browse for a folder.";refresh();}
         });
         btn("Import Pack",x+2*(third+4),28,third,()->{
-            var file=StudioFiles.choose(false,null);
-            if(file==null){message="Import cancelled.";return;}
-            minecraft.gui.setScreen(new PackImportScreen(this,packs,file));
+            StudioFiles.open(this,"Browse Pack Archive",file->
+                    minecraft.gui.setScreen(new PackImportScreen(this,packs,file)),".formz",".zip");
         });
         btn("Recent Packs",x,54,(w-4)/2,()->{recent=true;choosing=false;page=0;selected="";refresh();});
         btn("Pack Library",x+(w-4)/2+4,54,(w-4)/2,()->{recent=false;choosing=false;page=0;selected="";refresh();});

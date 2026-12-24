@@ -54,8 +54,9 @@ final class PackWorkspaceScreen extends Screen {
         minecraft.gui.setScreen(new StudioEditor(this,packs.projects(),k,null,false));
     }
     private void exportPack() {
-        var file=StudioFiles.choose(true,id+".formz");if(file==null)return;
-        try {packs.export(id,file);message="Pack exported.";} catch(FormzException e){message=e.getMessage();}
+        StudioFiles.save(this,"Export Pack",id+".formz",file->{
+            try {packs.export(id,file);message="Pack exported.";} catch(FormzException e){message=e.getMessage();}
+        },".formz",".zip");
     }
     private void validate() {
         try {var errors=packs.validate(id);message=errors.isEmpty()?"Pack validation passed.":errors.getFirst();}
@@ -161,9 +162,11 @@ final class PackWorkspaceScreen extends Screen {
         var p=project();if(p!=null) minecraft.gui.setScreen(new StudioEditor(this,packs.projects(),p.kind(),p,false));
     }
     private void importAsset() {
-        var source=StudioFiles.choose(false,null);if(source==null)return;
-        try {String path=packs.projects().importAsset(id,source,textures);selected.clear();selected.add(path);message="Imported "+path;}
-        catch(FormzException e){message=e.getMessage();} refresh();
+        boolean texture=textures;
+        StudioFiles.open(this,texture?"Import Texture":"Import Model",source->{
+            try {String path=packs.projects().importAsset(id,source,texture);selected.clear();selected.add(path);message="Imported "+path;}
+            catch(FormzException e){message=e.getMessage();}
+        },texture?new String[]{".png"}:new String[]{".json",".bbmodel",".obj",".glb",".gltf"});
     }
     private void validateSelected() {
         if(selected.isEmpty())return;

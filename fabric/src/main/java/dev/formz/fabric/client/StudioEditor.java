@@ -1051,8 +1051,10 @@ final class StudioEditor extends Screen {
         @Override public boolean isPauseScreen() { return false; }
     }
     private void importFile(boolean texture) {
-        var file = StudioFiles.choose(false, null);
-        if (file == null) return;
+        StudioFiles.open(this,texture?"Import Texture":"Import Model",file->importSelected(file,texture),
+                texture?new String[]{".png"}:new String[]{".json",".bbmodel",".obj",".glb",".gltf"});
+    }
+    private void importSelected(java.nio.file.Path file,boolean texture) {
         try {
             String path = store.importAsset(namespace, file, texture);
             change(f(texture ? "texture" : "model", "text"), path);
