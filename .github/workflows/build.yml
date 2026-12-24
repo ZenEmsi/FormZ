@@ -48,6 +48,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-vulkan-drivers imagemagick > /dev/null
+          # Without this, tee would hide a failed test.
+          set -o pipefail
           SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 timeout 900 xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX" gradle runClientGameTest 2>&1 | tee client.log
           ! grep -iE 'missing (model|texture)|unable to (load|resolve|bake).*formz|mixin apply failed' client.log
 

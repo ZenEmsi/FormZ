@@ -228,7 +228,7 @@ public final class FormzContent {
                 Identifier.fromNamespaceAndPath("formz", "seat"));
         seatType = Registry.register(BuiltInRegistries.ENTITY_TYPE, key,
                 EntityType.Builder.<FormzSeat>of(FormzSeat::new, MobCategory.MISC)
-                        .sized(0.01f, 0.01f).noSave().noSummon().noLootTable().clientTrackingRange(8).build(key));
+                        .sized(0.01f, 0.01f).noSummon().noLootTable().clientTrackingRange(8).build(key));
     }
 
     private static void registerAttacks() {

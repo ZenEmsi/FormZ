@@ -20,7 +20,8 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The invisible thing a player rides while sitting. It exists only while occupied and is never saved.
+ * The invisible thing a player rides while sitting. It exists only while occupied. Minecraft refuses
+ * riders on unsaveable entity types, so it can be saved; a seat loaded that way removes itself at once.
  * Body Lock is applied here on both sides: the client limits the camera, the server limits what it
  * accepts and shows to other players.
  */
