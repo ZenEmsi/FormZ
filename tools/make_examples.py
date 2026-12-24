@@ -54,7 +54,7 @@ def seat(*positions):
 
 
 LOCK = {"enabled": True, "horizontal_limit": 90, "vertical_limit": 45}
-pack("modern_furniture", "Modern Furniture", "Chairs, sofa, table and cabinet")
+pack("modern_furniture", "Modern Furniture", "Chairs, sofa, table and cabinet", "1.1.1")
 F = "furniture"
 # The model front faces north (-z); backrests sit on the south side.
 entry("modern_furniture", F, "wooden_chair", "Wooden Chair",
@@ -65,7 +65,7 @@ entry("modern_furniture", F, "modern_chair", "Modern Chair",
       sitting=seat((0.5, 0.5, 0.5)), body_lock=LOCK)
 entry("modern_furniture", F, "sofa", "Sofa",
       [[0, 0, 1, 16, 7, 15], [0, 7, 11, 16, 16, 15], [0, 7, 1, 2, 11, 11], [14, 7, 1, 16, 11, 11]],
-      (70, 110, 140), sitting=seat((0.3, 0.4375, 0.4), (0.7, 0.4375, 0.4)), body_lock=LOCK)
+      (70, 110, 140), sitting=seat((0.5, 0.4375, 0.5)), body_lock=LOCK)
 entry("modern_furniture", F, "table", "Table", legs(14, 1) + [[0, 14, 0, 16, 16, 16]], (175, 135, 85))
 entry("modern_furniture", F, "cabinet", "Cabinet",
       [[0, 0, 2, 16, 16, 16], [7, 6, 1, 8, 10, 2], [9, 6, 1, 10, 10, 2]], (110, 75, 50))

@@ -151,6 +151,19 @@ public class FormzClientTest implements FabricClientGameTest {
         context.waitTicks(10);
         require(!onServer(world, p -> p.isPassenger()), "the player stayed on broken furniture");
         require(seats(world) == 0, "the seat of broken furniture was left behind");
+
+        // The sofa is one block wide, so its one seat is in the middle.
+        world.getServer().runCommand("setblock 0 -60 2 formz:modern_furniture.sofa[facing=north]");
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 0 45");
+        context.waitTicks(20);
+        sit(context, world);
+        double x = world.getServer().computeOnServer(server ->
+                server.getPlayerList().getPlayers().get(0).getVehicle().getX());
+        require(Math.abs(x - 0.5) < 0.001, "not in the middle of the sofa: " + x);
+        context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+        turn(context, 0, -300);
+        context.waitTicks(100);
+        context.takeScreenshot("7_sofa");
     }
 
     private static void sit(ClientGameTestContext context, TestSingleplayerContext world) {
