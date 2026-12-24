@@ -47,8 +47,8 @@ jobs:
         working-directory: fabric
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX" gradle runClient > client.log 2>&1 &
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-vulkan-drivers > /dev/null
+          SDL_VIDEO_FORCE_EGL=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX" gradle runClient > client.log 2>&1 &
           for i in $(seq 1 120); do
             grep -qE 'textures/atlas/gui.png-atlas|BUILD FAILED|Minecraft has crashed|Failed to create backend Vulkan' client.log && break
             sleep 5
