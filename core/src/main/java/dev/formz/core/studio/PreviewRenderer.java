@@ -38,22 +38,30 @@ public final class PreviewRenderer {
     private final int width,height;
     private final int[] pixels;
     private final double[] depth;
+    private final int[] partIds;
     public PreviewRenderer(int width,int height) {
         this.width=width; this.height=height; pixels=new int[width*height]; depth=new double[width*height];
+        partIds=new int[width*height];
     }
     public int[] pixels() { return pixels; }
+    public int pick(int x,int y) {return x<0 || y<0 || x>=width || y>=height?-1:partIds[y*width+x];}
     public void render(View view,Mesh mesh,BufferedImage texture,StructureSize size) {
+        render(view,mesh,texture,size,null,-1);
+    }
+    public void render(View view,Mesh mesh,BufferedImage texture,StructureSize size,MeshParts parts,int selected) {
         Arrays.fill(pixels,0); Arrays.fill(depth,Double.NEGATIVE_INFINITY);
+        Arrays.fill(partIds,-1);
         int count=mesh.triangles().size();
         if(count==0) return;
         int stride=Math.max(1,(int)Math.ceil((double)count*size.width()*size.height()*size.depth()/200000));
         for(var cell:size.cells(0)) for(int i=0;i<count;i+=stride)
-            triangle(view,mesh.triangles().get(i),cell.x(),cell.y(),cell.z(),texture);
+            triangle(view,mesh.triangles().get(i),cell.x(),cell.y(),cell.z(),texture,
+                    parts==null?0:parts.triangleParts()[i],selected);
     }
     private static double edge(Point a,Point b,double x,double y) {
         return (x-a.x)*(b.y-a.y)-(y-a.y)*(b.x-a.x);
     }
-    private void triangle(View view,Mesh.Triangle t,double ox,double oy,double oz,BufferedImage texture) {
+    private void triangle(View view,Mesh.Triangle t,double ox,double oy,double oz,BufferedImage texture,int part,int selected) {
         var va=t.a(); var vb=t.b(); var vc=t.c();
         Point a=view.project(va.x()+ox,va.y()+oy,va.z()+oz);
         Point b=view.project(vb.x()+ox,vb.y()+oy,vb.z()+oz);
@@ -86,7 +94,10 @@ public final class PreviewRenderer {
                 if((color>>>24)<128) continue;
             }
             int r=(int)(((color>>16)&255)*light),g=(int)(((color>>8)&255)*light),bl=(int)((color&255)*light);
-            pixels[index]=0xFF000000|(r<<16)|(g<<8)|bl; depth[index]=z;
+            if(part==selected && selected>=0) {
+                r=(r+255)/2;g=(g+210)/2;bl=bl/2;
+            }
+            pixels[index]=0xFF000000|(r<<16)|(g<<8)|bl; depth[index]=z;partIds[index]=part;
         }
     }
     /** A texture-only block is a cube; an item uses a thin, double-sided sprite. */

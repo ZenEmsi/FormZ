@@ -31,6 +31,7 @@ final class PackWorkspaceScreen extends Screen {
     private List<ProjectStore.Project> content=List.of();
     private List<String> assets=List.of();
     private boolean deleteArmed;
+    private final Map<String,Integer> rowPositions=new HashMap<>();
     PackWorkspaceScreen(StudioScreen dashboard,PackWorkspaceStore packs,String id) {
         super(Component.literal("Pack Workspace"));this.dashboard=dashboard;this.packs=packs;this.id=id;
     }
@@ -61,6 +62,7 @@ final class PackWorkspaceScreen extends Screen {
         catch(FormzException e){message=e.getMessage();}
     }
     @Override protected void init() {
+        rowPositions.clear();
         try {
             var p=packs.get(id);pack=p;
             content=packs.content(id);
@@ -103,10 +105,12 @@ final class PackWorkspaceScreen extends Screen {
             textures=!textures;selected.clear();page=0;refresh();
         });
         List<String> rows=rows();
+        rowPositions.clear();
         int count=Math.max(1,Math.min(7,(height-192)/22));
         page=Math.min(page,Math.max(0,(rows.size()-1)/count));
         for(int i=0;i<count && page*count+i<rows.size();i++) {
             String key=rows.get(page*count+i);
+            rowPositions.put(key,124+i*22);
             String label=tab==Tab.ASSETS?key:content.stream().filter(p->p.key().equals(key)).findFirst().map(p->p.name()+"  ·  "+p.id()).orElse(key);
             btn((selected.contains(key)?"✓ ":"")+label,x(),124+i*22,w(),()->{
                 if(!multi) selected.clear();
@@ -131,6 +135,7 @@ final class PackWorkspaceScreen extends Screen {
         btn("Copy ID",x()+2*(third+4),bottom+44,third,()->{
             if(selected.size()==1) minecraft.keyboardHandler.setClipboard(tab==Tab.ASSETS?id+":"+selected.getFirst():selected.getFirst());
         });
+        if(!selected.isEmpty()) btn("Clear",8,height-24,left(),()->{selected.clear();deleteArmed=false;refresh();});
     }
     @Override public void tick() {
         if(tab!=Tab.OVERVIEW && !query.equals(builtQuery)) {
@@ -224,8 +229,25 @@ final class PackWorkspaceScreen extends Screen {
         }
         g.text(font,font.plainSubstrByWidth(name,width-42),icon==null?8:32,10,0xFFE8F0EA,false);
         if(tab!=Tab.OVERVIEW && rows().isEmpty()) g.text(font,"Nothing here yet. Create or import to begin.",x(),126,0xFFB9C8C1,false);
+        if(tab!=Tab.OVERVIEW) {
+            g.text(font,"Selected Object",8,180,0xFFB9C8C1,false);
+            if(selected.isEmpty()) g.text(font,"No Selection",8,192,0xFFB9C8C1,false);
+            else if(selected.size()>1) g.text(font,selected.size()+" selected",8,192,0xFFFFDD77,false);
+            else {
+                String key=selected.getFirst();
+                var p=project();
+                String label=p==null?key:p.name();
+                String type=p==null?(textures?"Texture":"Model"):p.kind().name();
+                g.text(font,font.plainSubstrByWidth(label,left()),8,192,0xFFFFDD77,false);
+                g.text(font,font.plainSubstrByWidth(type+" "+key,left()),8,204,0xFFB9C8C1,false);
+            }
+        }
         g.text(font,font.plainSubstrByWidth(message,width-16),8,height-16,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);
+        for(String key:selected) {
+            Integer y=rowPositions.get(key);
+            if(y!=null) {g.fill(x(),y,x()+2,y+20,0xFFFFD477);}
+        }
     }
     @Override public void onClose(){minecraft.gui.setScreen(dashboard);}
     @Override public boolean isPauseScreen(){return false;}

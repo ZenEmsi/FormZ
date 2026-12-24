@@ -2,11 +2,15 @@
 
 ## Pack workspaces
 
-Open **K → FormZ Studio** to see recent packs and the pack library. Create a
-pack with a name and generated ID, or open a local pack folder. Import Pack
-installs a .formz archive into the local pack directory and rejects duplicate
-namespaces. Opening a folder outside the pack directory copies it into the
-workspace after checking its namespace.
+Open **K → FormZ Studio** to see recent packs and the pack library. Select a
+pack to inspect its details and use Open, Edit Settings, Duplicate, Export or
+Delete. Delete moves the pack to `.studio-trash`. Open Existing lists packs
+and can browse for a local folder. External folders are validated and copied
+into the workspace without overwriting an existing pack.
+
+Import Pack validates a .formz or supported archive before installation and
+shows its contents. A namespace conflict can be resolved by importing under
+a new namespace. Missing resources and dependencies are reported before import.
 
 Each workspace has an overview and separate Items, Blocks, Furniture and Assets
 views. Create New opens the Content Editor with the current pack selected.
@@ -36,6 +40,13 @@ Seat and click the preview. Select and drag a seat to move it. Shift-drag change
 its height. The visual box editor supports dragging the center or corner and
 Shift-dragging the corner for height. Rotate acts on the selected object.
 Ctrl+Z, Ctrl+Y and Ctrl+S provide undo, redo and save.
+
+The selection bar identifies the active object. Use Parts to select preview
+geometry, or click seats and shapes in the viewport. Selected geometry is
+highlighted. Edit opens the selection inspector and Clear removes selection.
+Mesh parts are viewable in the inspector; their baked geometry remains in the
+source model. Numeric controls support dragging, exact input, arrow keys and
+the R button to reset to the default. Hover over a slider for its range and step.
 
 Test in World saves and reloads the project and gives the content to the
 Creative player in singleplayer. Save & Apply reloads without giving an item.

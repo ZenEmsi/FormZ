@@ -50,6 +50,8 @@ final class StudioEditor extends Screen {
     private Mode mode=Mode.BASIC;
     private Tool tool=Tool.ORBIT;
     private int step,selectedSeat=-1,selectedBox=-1,dragSeat=-1,dragBox=-1,dragHandle;
+    private int selectedPart=-1;
+    private Mesh fallbackMesh;
     private boolean draggingView,draggingPart;
     private double dragPlane;
     private JsonObject dragOriginal;
@@ -151,6 +153,30 @@ final class StudioEditor extends Screen {
         if (e == null) return "";
         return e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : e.toString();
     }
+    private record Range(double min,double max,double step,double initial) {}
+    private Range range(String key) {
+        return switch(key) {
+            case "max_stack_size" -> new Range(1,99,1,64);
+            case "durability" -> new Range(0,1_000_000,1,0);
+            case "cooldown_ticks" -> new Range(0,72000,1,0);
+            case "enchantability" -> new Range(0,100,1,0);
+            case "mining_speed" -> new Range(0,1000,.1,0);
+            case "food.nutrition" -> new Range(0,20,1,0);
+            case "food.saturation" -> new Range(0,20,.1,.6);
+            case "food.consume_seconds" -> new Range(.1,60,.1,1.6);
+            case "hardness" -> new Range(-1,1000,.1,1.5);
+            case "resistance" -> new Range(0,3600000,1,6);
+            case "sitting.rotation" -> new Range(-360,360,1,0);
+            case "dimensions.width","dimensions.height","dimensions.depth" -> new Range(1,6,1,1);
+            default -> null;
+        };
+    }
+    private void numeric(Field field,int x,int y,int w,Range r) {
+        double initial=r.initial();
+        try {if(!value(field).isBlank()) initial=Double.parseDouble(value(field));} catch(NumberFormatException ignored) {}
+        NumberControl.add(widget->addRenderableWidget(widget),font,x,y,w,leaf(field.key),initial,
+                r.min(),r.max(),r.step(),r.initial(),n->change(field,Double.toString(n)));
+    }
     private void change(Field field, String text) {
         message="";
         if (field.key.equals("@namespace")) {
@@ -178,7 +204,7 @@ final class StudioEditor extends Screen {
             }
             invalid.remove(field.key);
             history.replace(next);
-            if (field.key.equals("model") || field.key.equals("texture")) previewKey = "";
+            if (field.key.equals("model") || field.key.equals("texture")) {previewKey = "";clearSelection();}
         } catch (Exception e) { invalid.put(field.key, "Invalid " + field.key); }
     }
     private String lastName="";
@@ -196,7 +222,7 @@ final class StudioEditor extends Screen {
         for(Mode m:Mode.values()) {
             button((mode==m?"• ":"")+switch(m){case BASIC->"Basic";case ADVANCED->"Advanced";case EXPERT->"Expert";},
                     x+m.ordinal()*(tab+2),30,tab,()->{
-                        mode=m; tool=Tool.ORBIT; page=m==Mode.ADVANCED?2:0; sectionOpen=true; refresh();
+                        mode=m; clearSelection(); tool=Tool.ORBIT; page=m==Mode.ADVANCED?2:0; sectionOpen=true; refresh();
                     },switch(m){case BASIC->"Guided creation";case ADVANCED->"Shapes, seats and structure";case EXPERT->"Technical configuration and JSON";});
         }
         if(mode==Mode.BASIC) {
@@ -221,6 +247,8 @@ final class StudioEditor extends Screen {
                         container(next, field.key, true).addProperty(leaf(field.key), !on);
                         history.replace(next); refresh();
                     });
+                } else if(field.type.equals("number") && range(field.key)!=null) {
+                    numeric(field,x,y+9,right,range(field.key));
                 } else {
                     EditBox box = new EditBox(font, x, y + 9, right, 19, Component.literal(field.key));
                     box.setMaxLength(field.type.equals("json") ? 8192 : 512);
@@ -269,6 +297,214 @@ final class StudioEditor extends Screen {
                 button("Rotate",152,by,54,this::rotateSelection,"Rotate the selected seat or box.");
             else button("Shapes", 152, by, 54, () -> shapes = !shapes);
         }
+        int bar=height-49;
+        button("Parts",4,bar,40,()->minecraft.gui.setScreen(new SelectionList()),"Select a model part, seat or hitbox.");
+        if(hasSelection()) {
+            button("Edit",Math.max(4,s-80),bar,36,this::inspectSelection,"Inspect the selected object.");
+            button("Clear",Math.max(42,s-42),bar,38,()->{clearSelection();refresh();},"Clear selection.");
+        }
+    }
+    private void clearSelection(){selectedPart=selectedSeat=selectedBox=-1;}
+    private boolean hasSelection() {
+        return tool==Tool.BOXES?selectedBox>=0:(tool==Tool.SEATS || tool==Tool.ADD_SEAT)?selectedSeat>=0:selectedPart>=0;
+    }
+    private String selectionName() {
+        try {
+            JsonObject data=history.current();
+            if(tool==Tool.BOXES && selectedBox>=0) {
+                var b=data.getAsJsonArray("hitboxes").get(selectedBox).getAsJsonObject();
+                return "Hitbox · "+b.get("id").getAsString();
+            }
+            if((tool==Tool.SEATS || tool==Tool.ADD_SEAT) && selectedSeat>=0) {
+                var s=points(data).get(selectedSeat).getAsJsonObject();
+                return "Seat · "+(s.has("name")?s.get("name").getAsString():s.get("id").getAsString())
+                        +" ["+s.get("id").getAsString()+"]";
+            }
+            if(selectedPart>=0) return "Model · Part "+(selectedPart+1);
+        } catch(Exception ignored) {}
+        return "No Selection";
+    }
+    private void inspectSelection() {
+        if(hasSelection()) minecraft.gui.setScreen(new SelectionInspector());
+    }
+    private final class SelectionList extends Screen {
+        private int category,page;
+        SelectionList(){super(Component.literal("Object Selection"));
+            category=tool==Tool.BOXES?2:tool==Tool.SEATS || tool==Tool.ADD_SEAT?1:0;}
+        private java.util.List<String> entries() {
+            var names=new java.util.ArrayList<String>();
+            try {
+                JsonObject data=history.current();
+                if(category==0) {
+                    var p=viewport.parts(mesh!=null?mesh:fallbackMesh);
+                    if(p!=null) for(var part:p.parts()) names.add(part.name());
+                } else if(category==1) {
+                    for(var v:points(data)) {
+                        var s=v.getAsJsonObject();names.add((s.has("name")?s.get("name").getAsString():"Seat")+" ["+s.get("id").getAsString()+"]");
+                    }
+                } else if(data.has("hitboxes")) {
+                    for(var v:data.getAsJsonArray("hitboxes")) names.add(v.getAsJsonObject().get("id").getAsString());
+                }
+            } catch(Exception ignored) {}
+            return names;
+        }
+        private void b(String s,int x,int y,int w,Runnable r) {
+            addRenderableWidget(Button.builder(Component.literal(s),b->r.run()).bounds(x,y,w,20).build());
+        }
+        private void rebuild(){clearWidgets();init();}
+        @Override protected void init() {
+            int w=Math.min(360,width-16),x=(width-w)/2,third=(w-8)/3;
+            String[] labels={"Model","Seats","Hitboxes"};
+            for(int i=0;i<3;i++) {int c=i;b((category==i?"> ":"")+labels[i],x+i*(third+4),26,third,()->{category=c;page=0;rebuild();});}
+            var list=entries();int count=Math.max(1,(height-90)/23);page=Math.min(page,Math.max(0,(list.size()-1)/count));
+            for(int i=0;i<count && page*count+i<list.size();i++) {
+                int n=page*count+i;
+                boolean active=category==0?tool==Tool.ORBIT && selectedPart==n:category==1?tool==Tool.SEATS && selectedSeat==n:tool==Tool.BOXES && selectedBox==n;
+                b((active?"> ":"")+list.get(n),x,50+i*23,w,()->{
+                    clearSelection();
+                    if(category==0){tool=Tool.ORBIT;selectedPart=n;}
+                    else if(category==1){tool=Tool.SEATS;selectedSeat=n;}
+                    else {tool=Tool.BOXES;selectedBox=n;mode=Mode.ADVANCED;StudioEditor.this.page=5;shapes=true;}
+                    minecraft.gui.setScreen(StudioEditor.this);
+                });
+            }
+            b("Previous",x,height-26,64,()->{page=Math.max(0,page-1);rebuild();});
+            b("Next",x+68,height-26,54,()->{page++;rebuild();});
+            b("Back",x+w-54,height-26,54,this::onClose);
+        }
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta) {
+            g.fill(0,0,width,height,0xFF20242A);
+            g.text(font,"Selected: "+(hasSelection()?selectionName():"No Selection"),8,8,0xFFFFDD77,false);
+            if(entries().isEmpty()) g.text(font,"No objects in this category.",8,54,0xFFB9C8C1,false);
+            super.extractRenderState(g,mx,my,delta);
+        }
+        @Override public void onClose(){minecraft.gui.setScreen(StudioEditor.this);}
+        @Override public boolean isPauseScreen(){return false;}
+    }
+    /** Numeric edits are bound to the selection captured when this inspector opens. */
+    private final class SelectionInspector extends Screen {
+        private final Tool target=tool;
+        private final int index=target==Tool.BOXES?selectedBox:
+                target==Tool.SEATS || target==Tool.ADD_SEAT?selectedSeat:selectedPart;
+        private String message="";
+        private final StudioPreview live=new StudioPreview();
+        private int panel(){return Math.max(112,width*2/5);}
+        SelectionInspector(){super(Component.literal("Selected Object"));}
+        private double number(JsonObject o,String key,double fallback) {
+            return o.has(key)?o.get(key).getAsDouble():fallback;
+        }
+        private void control(int y,String label,double value,double min,double max,double step,double def,
+                             java.util.function.DoubleConsumer action) {
+            NumberControl.add(widget->addRenderableWidget(widget),font,panel()+8,y,width-panel()-16,label,value,min,max,step,def,action);
+        }
+        private void seatValue(String key,int axis,double value) {
+            try {
+                JsonObject next=history.current(),seat=points(next).get(index).getAsJsonObject();
+                if(key.equals("position")) {
+                    double[] pos=Json.vector(seat.get("position"),3,"position");pos[axis]=value;seat.add(key,vector(pos));
+                } else seat.addProperty(key,value);
+                history.replace(next);
+            } catch(Exception e){message="Cannot edit this seat.";}
+        }
+        private void boxValue(int field,double value) {
+            try {
+                JsonObject next=history.current(),box=next.getAsJsonArray("hitboxes").get(index).getAsJsonObject();
+                double[] b=Json.vector(box.get("box"),6,"box");
+                if(field==6) box.addProperty("rotation",value);
+                else {
+                    int axis=field%3;
+                    double center=(b[axis]+b[axis+3])/2, size=b[axis+3]-b[axis];
+                    if(field<3) center=Math.max(size/2,Math.min(1-size/2,value));
+                    else size=Math.min(value,2*Math.min(center,1-center));
+                    b[axis]=center-size/2;b[axis+3]=center+size/2;
+                    box.add("box",vector(b));
+                }
+                double[] off=box.has("offset")?Json.vector(box.get("offset"),3,"offset"):new double[3];
+                var config=new HitboxConfig("preview",HitboxConfig.Kind.CUSTOM,
+                        new dev.formz.core.content.Box(b[0],b[1],b[2],b[3],b[4],b[5]),
+                        number(box,"rotation",0),off[0],off[1],off[2],true);
+                var bounds=config.bounds();
+                if(bounds.minX()< -1e-8 || bounds.minY()< -1e-8 || bounds.minZ()< -1e-8
+                        || bounds.maxX()>1+1e-8 || bounds.maxY()>1+1e-8 || bounds.maxZ()>1+1e-8) {
+                    message="Rotated bounds must fit inside the block.";return;
+                }
+                message="";history.replace(next);
+            } catch(Exception e){message="Cannot edit this hitbox.";}
+        }
+        @Override protected void init() {
+            addRenderableWidget(Button.builder(Component.literal("Back"),b->minecraft.gui.setScreen(StudioEditor.this))
+                    .bounds(width-60,4,56,20).build());
+            try {
+                JsonObject data=history.current();
+                if(target==Tool.SEATS || target==Tool.ADD_SEAT) {
+                    JsonObject seat=points(data).get(index).getAsJsonObject();
+                    double[] p=Json.vector(seat.get("position"),3,"position");
+                    var size=dimensions();double[] max={size.width(),size.height()+.5,size.depth()};
+                    for(int i=0;i<3;i++) {int a=i;control(32+i*24,"Position "+ "XYZ".charAt(i),p[i],0,max[i],.0625,.5,
+                            n->seatValue("position",a,n));}
+                    control(104,"Rotation",number(seat,"rotation",0),-360,360,1,0,n->seatValue("rotation",0,n));
+                    control(128,"Range",number(seat,"range",3),.1,16,.1,3,n->seatValue("range",0,n));
+                } else if(target==Tool.BOXES) {
+                    JsonObject box=data.getAsJsonArray("hitboxes").get(index).getAsJsonObject();
+                    double[] b=Json.vector(box.get("box"),6,"box");
+                    for(int i=0;i<3;i++) {
+                        int a=i;double center=(b[i]+b[i+3])/2,size=b[i+3]-b[i];
+                        control(32+i*24,"Center "+"XYZ".charAt(i),center,0,1,.0625,.5,n->boxValue(a,n));
+                        control(104+i*24,"Size "+"XYZ".charAt(i),size,.0625,1,.0625,1,n->boxValue(a+3,n));
+                    }
+                    control(176,"Rotation",number(box,"rotation",0),-360,360,1,0,n->boxValue(6,n));
+                }
+            } catch(Exception e){message="Selection is unavailable.";}
+        }
+        @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta) {
+            g.fill(0,0,width,height,0xFF20242A);
+            g.text(font,selectionName(),8,9,0xFFFFDD77,false);
+            Mesh scene=mesh!=null?mesh:fallbackMesh;
+            if(scene!=null) {
+                g.fill(4,30,panel()+2,height-24,0xFF293138);
+                live.draw(g,4,30,panel()-4,height-58,previewBounds,
+                        new PreviewRenderer.Camera(yaw,pitch,1,0,0),scene,image,
+                        kind==ProjectStore.Kind.ITEM?StructureSize.SINGLE:dimensions(),previewKey,
+                        target==Tool.ORBIT?index:-1,true);
+                if(live.view()!=null && target!=Tool.ORBIT) try {
+                    double[] b;
+                    if(target==Tool.BOXES) b=Json.vector(history.current().getAsJsonArray("hitboxes").get(index)
+                            .getAsJsonObject().get("box"),6,"box");
+                    else {
+                        double[] p=Json.vector(points(history.current()).get(index).getAsJsonObject().get("position"),3,"position");
+                        b=new double[]{p[0]-.08,p[1]-.08,p[2]-.08,p[0]+.08,p[1]+.08,p[2]+.08};
+                    }
+                    var view=live.view();
+                    for(int axis=0;axis<3;axis++) for(int j=0;j<4;j++) {
+                        double[] a={b[0],b[1],b[2]},z={b[0],b[1],b[2]};int bit=0;
+                        for(int k=0;k<3;k++) if(k!=axis) a[k]=z[k]=b[k+(((j>>bit++)&1)*3)];
+                        z[axis]=b[axis+3];
+                        var p=view.project(a[0],a[1],a[2]);var q=view.project(z[0],z[1],z[2]);
+                        int steps=Math.max(1,(int)Math.max(Math.abs(q.x()-p.x()),Math.abs(q.y()-p.y())));
+                        for(int t=0;t<=steps && t<1000;t++) {
+                            int px=4+(int)(p.x()+(q.x()-p.x())*t/steps),py=30+(int)(p.y()+(q.y()-p.y())*t/steps);
+                            if(px>=4 && px<panel() && py>=30 && py<height-28) g.fill(px,py,px+1,py+1,0xFFFFFF88);
+                        }
+                    }
+                } catch(Exception ignored) {}
+            }
+            if(target==Tool.ORBIT) {
+                var parts=viewport.parts(mesh!=null?mesh:fallbackMesh);
+                if(parts!=null && index>=0 && index<parts.parts().size()) {
+                    double[] b=parts.parts().get(index).bounds();
+                    for(int i=0;i<3;i++) {
+                        g.text(font,font.plainSubstrByWidth("Position "+"XYZ".charAt(i)+": "+((b[i]+b[i+3])/2),width-panel()-16),panel()+8,34+i*18,0xFFE8F0EA,false);
+                        g.text(font,font.plainSubstrByWidth("Size "+"XYZ".charAt(i)+": "+(b[i+3]-b[i]),width-panel()-16),panel()+8,90+i*18,0xFFE8F0EA,false);
+                    }
+                    g.text(font,"Source geometry (read-only)",panel()+8,150,0xFFB9C8C1,false);
+                }
+            }
+            g.text(font,message,8,height-18,0xFFFFCC77,false);
+            super.extractRenderState(g,mx,my,delta);
+        }
+        @Override public void removed(){live.close();super.removed();}
+        @Override public void onClose(){minecraft.gui.setScreen(StudioEditor.this);}
+        @Override public boolean isPauseScreen(){return false;}
     }
     private void rotateSelection() {
         if(tool==Tool.SEATS && selectedSeat>=0) {seatAction("rotate");return;}
@@ -298,6 +534,7 @@ final class StudioEditor extends Screen {
         }
         selectedBox=0; tool=Tool.BOXES;
         message="Drag the center to move or the corner to resize. Shift-drag changes height.";
+        refresh();
     }
     private void setSize(int w,int h,int d) {
         JsonObject next=history.current(), dimensions=container(next,"dimensions.width",true);
@@ -440,9 +677,14 @@ final class StudioEditor extends Screen {
             button("Multi-Block  2 × 2",x,y+23,w,()->{customSize=false;setSize(2,1,2);},"Create a linked 2 by 2 structure.");
             button((customSize?"✓ ":"")+"Custom Size",x,y+46,w,()->{customSize=!customSize;refresh();},"Adjust width, height and depth.");
             if(customSize) for(int axis=0;axis<3;axis++) {
-                int a=axis, yy=y+69+axis*23, third=Math.min(28,w/4);
-                button("−",x,yy,third,()->resizeStructure(a,-1));
-                button("+",x+w-third,yy,third,()->resizeStructure(a,1));
+                int a=axis;
+                double value=axis==0?size.width():axis==1?size.height():size.depth();
+                NumberControl.add(widget->addRenderableWidget(widget),font,x,y+69+axis*23,w,
+                        new String[]{"Width","Height","Depth"}[axis],value,1,6,1,1,n->{
+                    var d=dimensions();int[] v={d.width(),d.height(),d.depth()};v[a]=(int)n;
+                    JsonObject next=history.current(),dim=container(next,"dimensions.width",true);
+                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);history.replace(next);
+                });
             }
         }
         if(step==2 && kind==ProjectStore.Kind.ITEM) {
@@ -546,7 +788,8 @@ final class StudioEditor extends Screen {
         JsonObject next=history.current();
         JsonArray a=points(next);
         if(a.isEmpty()) addSeat(next,dimensions().width()/2.0,.5,dimensions().depth()/2.0);
-        history.replace(next); tool=Tool.SEATS;
+        else if(selectedSeat<0 || selectedSeat>=a.size()) selectedSeat=0;
+        history.replace(next); tool=Tool.SEATS;refresh();
     }
     private boolean seatsEnabled() {
         try {return Json.bool(Json.object(history.current(),"sitting"),"enabled",false);}
@@ -610,6 +853,24 @@ final class StudioEditor extends Screen {
             String[] keys={"id","box","rotation","offset"};
             for(int i=0;i<keys.length;i++) {
                 String key=keys[i]; int y=90+i*35;
+                if(key.equals("rotation")) {
+                    NumberControl.add(widget->addRenderableWidget(widget),font,x,y+10,w,"Rotation",
+                            b.has(key)?b.get(key).getAsDouble():0,-360,360,1,0,n->{
+                        JsonObject candidate=list(history.current()).get(index).getAsJsonObject().deepCopy();candidate.addProperty(key,n);
+                        try {
+                            double[] v=Json.vector(candidate.get("box"),6,"box");
+                            double[] off=candidate.has("offset")?Json.vector(candidate.get("offset"),3,"offset"):new double[3];
+                            var bounds=new HitboxConfig("preview",HitboxConfig.Kind.CUSTOM,
+                                    new dev.formz.core.content.Box(v[0],v[1],v[2],v[3],v[4],v[5]),n,
+                                    off[0],off[1],off[2],true).bounds();
+                            if(bounds.minX()< -1e-8 || bounds.minZ()< -1e-8 || bounds.maxX()>1+1e-8 || bounds.maxZ()>1+1e-8) {
+                                error="Rotated bounds must fit inside the block.";return;
+                            }
+                            edit(vs->vs.get(index).getAsJsonObject().addProperty(key,n));error="";
+                        } catch(Exception e){error="Invalid hitbox.";}
+                    });
+                    continue;
+                }
                 EditBox field=new EditBox(font,x,y+10,w,20,Component.literal(key));
                 field.setMaxLength(512);
                 if(b.has(key)) {var v=b.get(key);field.setValue(v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()?v.getAsString():v.toString());}
@@ -628,7 +889,9 @@ final class StudioEditor extends Screen {
         @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta){
             g.fill(0,0,width,height,0xFF20242A);
             int x=Math.max(8,(width-300)/2);
-            g.text(font,"Hitbox "+(list(history.current()).isEmpty()?0:index+1)+" / "+list(history.current()).size(),x+60,10,0xFFE8F0EA,false);
+            JsonArray current=list(history.current());
+            g.text(font,current.isEmpty()?"Selected: No Selection":"Selected: Hitbox "+current.get(index).getAsJsonObject().get("id").getAsString(),
+                    x+60,10,0xFFFFDD77,false);
             if(!list(history.current()).isEmpty()) {
                 String[] keys={"id","box [minX,minY,minZ,maxX,maxY,maxZ]","rotation (yaw)","offset [x,y,z]"};
                 for(int i=0;i<keys.length;i++) g.text(font,keys[i],x,90+i*35,0xFFB9C8C1,false);
@@ -719,6 +982,16 @@ final class StudioEditor extends Screen {
             }
         }
         private void seatField(int x,int y,int w,JsonObject p,String key,String type) {
+            if(type.equals("number")) {
+                double min=switch(key){case "rotation","priority" -> key.equals("rotation")?-360:-1000;
+                    case "range"->.1;default->1;};
+                double max=switch(key){case "rotation"->360;case "priority"->1000;case "range"->16;default->8;};
+                double def=key.equals("range")?3:key.equals("occupancy_limit")?1:0;
+                NumberControl.add(widget->addRenderableWidget(widget),font,x,y+10,w,key,
+                        p.has(key)?p.get(key).getAsDouble():def,min,max,key.equals("range")?.1:1,def,n->
+                                mutate(a->a.get(index).getAsJsonObject().addProperty(key,n)));
+                return;
+            }
             EditBox b=new EditBox(font,x,y+10,w,20,Component.literal(key));
             b.setMaxLength(512);
             if(p.has(key)) { var v=p.get(key); b.setValue(v.isJsonPrimitive() && v.getAsJsonPrimitive().isString() ? v.getAsString() : v.toString()); }
@@ -743,7 +1016,9 @@ final class StudioEditor extends Screen {
         @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta) {
             g.fill(0,0,width,height,0xFF20242A);
             int x=Math.max(8,(width-300)/2);
-            g.text(font,"Sit point "+(points(history.current()).isEmpty()?"0":index+1)+" / "+points(history.current()).size(),x+60,10,0xFFE8F0EA,false);
+            var current=points(history.current());
+            g.text(font,current.isEmpty()?"Selected: No Selection":"Selected: "+current.get(index).getAsJsonObject().get("id").getAsString(),
+                    x+60,10,0xFFFFDD77,false);
             if(!points(history.current()).isEmpty()) {
                 String[] labels=section==0?new String[]{"id","name"}:section==1?new String[]{"position","interaction_box","rotation"}:new String[]{"range","priority","occupancy_limit"};
                 for(int i=0;i<labels.length;i++) g.text(font,labels[i],x,86+i*36,0xFFB9C8C1,false);
@@ -849,7 +1124,7 @@ final class StudioEditor extends Screen {
     }
     private double[] dragPoint;
     private double dragStartY;
-    private boolean inViewport(double x,double y) { return x>=2 && x<split()-2 && y>=30 && y<height-30; }
+    private boolean inViewport(double x,double y) { return x>=2 && x<split()-2 && y>=30 && y<height-54; }
     private PreviewRenderer.Position plane(double x,double y,double worldY) {
         return viewport.view().onPlane(x-2,y-30,worldY);
     }
@@ -914,6 +1189,9 @@ final class StudioEditor extends Screen {
             } catch(FormzException ignored) {}
             refresh(); return true;
         }
+        if(tool==Tool.ORBIT && event.button()==InputConstants.MOUSE_BUTTON_LEFT) {
+            selectedPart=viewport.pick(x-2,y-30);selectedSeat=selectedBox=-1;refresh();
+        }
         draggingView=true; return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent event,double dx,double dy) {
@@ -976,8 +1254,8 @@ final class StudioEditor extends Screen {
     }
     @Override public boolean keyPressed(KeyEvent event) {
         if(event.hasControlDown()) {
-            if(event.key()==InputConstants.KEY_Z) {history.undo();invalid.clear();refresh();return true;}
-            if(event.key()==InputConstants.KEY_Y) {history.redo();invalid.clear();refresh();return true;}
+            if(event.key()==InputConstants.KEY_Z) {history.undo();clearSelection();invalid.clear();refresh();return true;}
+            if(event.key()==InputConstants.KEY_Y) {history.redo();clearSelection();invalid.clear();refresh();return true;}
             if(event.key()==InputConstants.KEY_S) {save();return true;}
         }
         return super.keyPressed(event);
@@ -1028,7 +1306,10 @@ final class StudioEditor extends Screen {
                 a[k]=z[k]=b[k+(((j>>n++)&1)*3)];
             }
             z[axis]=b[axis+3];
-            edge(g,normalized(a[0],a[1],a[2]),normalized(z[0],z[1],z[2]),color);
+            if(viewport.view()!=null) {
+                var p=screen(a[0],a[1],a[2]);var q=screen(z[0],z[1],z[2]);
+                line(g,(int)p.x(),(int)p.y(),(int)q.x(),(int)q.y(),color);
+            }
         }
     }
     private void preview(GuiGraphicsExtractor g) {
@@ -1036,12 +1317,9 @@ final class StudioEditor extends Screen {
         StructureSize structure=kind==ProjectStore.Kind.ITEM?StructureSize.SINGLE:dimensions();
         previewBounds=kind==ProjectStore.Kind.ITEM && mesh!=null ? meshBounds
                 : new double[]{0,0,0,structure.width(),structure.height(),structure.depth()};
-        if (grid) for (int i=-5;i<=5;i++) {
-            edge(g,new double[]{i*.1,-.5,-.5},new double[]{i*.1,-.5,.5},0xFF39444B);
-            edge(g,new double[]{-.5,-.5,i*.1},new double[]{.5,-.5,i*.1},0xFF39444B);
-        }
 
-        Mesh scene=mesh!=null?mesh:PreviewRenderer.cube(kind==ProjectStore.Kind.ITEM);
+        if(fallbackMesh==null) fallbackMesh=PreviewRenderer.cube(kind==ProjectStore.Kind.ITEM);
+        Mesh scene=mesh!=null?mesh:fallbackMesh;
         double[] bounds=previewBounds;
         if(mesh!=null && kind!=ProjectStore.Kind.ITEM) {
             bounds=new double[]{Math.min(0,meshBounds[0]),Math.min(0,meshBounds[1]),Math.min(0,meshBounds[2]),
@@ -1050,8 +1328,19 @@ final class StudioEditor extends Screen {
                     Math.max(structure.depth(),meshBounds[5]+structure.depth()-1)};
             previewBounds=bounds;
         }
-        viewport.draw(g,2,30,split()-4,height-60,bounds,
-                new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY),scene,image,structure,previewKey);
+        if(grid) {
+            var view=PreviewRenderer.view(split()-4,height-84,bounds,new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY));
+            for(int i=0;i<=10;i++) {
+                double x=bounds[0]+(bounds[3]-bounds[0])*i/10,z=bounds[2]+(bounds[5]-bounds[2])*i/10;
+                var a=view.project(x,bounds[1],bounds[2]);var b=view.project(x,bounds[1],bounds[5]);
+                var c=view.project(bounds[0],bounds[1],z);var d=view.project(bounds[3],bounds[1],z);
+                line(g,2+(int)a.x(),30+(int)a.y(),2+(int)b.x(),30+(int)b.y(),0xFF39444B);
+                line(g,2+(int)c.x(),30+(int)c.y(),2+(int)d.x(),30+(int)d.y(),0xFF39444B);
+            }
+        }
+        viewport.draw(g,2,30,split()-4,height-84,bounds,
+                new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY),scene,image,structure,previewKey,
+                tool==Tool.ORBIT?selectedPart:-1,true);
         if(mesh==null && image==null)
             g.text(font,"Import a model or texture",6,35,0xFFB9C8C1,false);
         if (shapes && mode!=Mode.BASIC && kind != ProjectStore.Kind.ITEM) {
@@ -1061,8 +1350,9 @@ final class StudioEditor extends Screen {
                 if (data.has("collision")) for (var c:data.getAsJsonArray("collision"))
                     box(g,Json.vector(c,6,"collision"),0xFF70B9F0);
                 if(data.has("hitboxes")) {
-                    int drawn=0;
+                    int drawn=0,partIndex=0;
                     for(var e:data.getAsJsonArray("hitboxes")) {
+                        int index=partIndex++;
                         JsonObject h=e.getAsJsonObject();
                         if(h.has("enabled") && !h.get("enabled").getAsBoolean()) continue;
                         double[] v=Json.vector(h.get("box"),6,"box");
@@ -1073,6 +1363,7 @@ final class StudioEditor extends Screen {
                         var b=config.bounds();
                         int color=switch(kind) { case COLLISION -> 0xFF70B9F0; case INTERACTION -> 0xFF77DDAA;
                             case SELECTION -> 0xFFFFCC77; case CUSTOM -> 0xFFB799F0; };
+                        if(tool==Tool.BOXES && index==selectedBox) color=0xFFFFFF88;
                         for(var c:structure.cells(0)) {
                             if(++drawn>256) break;
                             box(g,new double[]{b.minX()+c.x(),b.minY()+c.y(),b.minZ()+c.z(),
@@ -1126,6 +1417,9 @@ final class StudioEditor extends Screen {
         g.fill(0,0,width,height,0xFF20242A);
         g.fill(2,28,split()-2,height-29,0xFF293138);
         g.fill(split(),28,width,height-29,0xFF303840);
+        JsonObject current=history.current();
+        String name=current.has("name")?current.get("name").getAsString():"Untitled";
+        if(width>285) g.text(font,font.plainSubstrByWidth("Editing: "+name+" · "+kind.name(),width-216),162,10,0xFFB9C8C1,false);
         preview(g);
         String[] pages = {"Basic","Assets","Properties","Runtime",kind==ProjectStore.Kind.ITEM?"Item options":"Seats",
                 kind==ProjectStore.Kind.ITEM?"Food":"Dimensions","JSON"};
@@ -1174,7 +1468,11 @@ final class StudioEditor extends Screen {
             else if(!runtimeWarning().isBlank()) status=runtimeWarning();
             else if(mode==Mode.BASIC && step==4) status="Project settings are valid.";
         }
-        g.text(font,font.plainSubstrByWidth(status,Math.max(1,width-8)),4,height-37,0xFFFFCC77,false);
+        g.text(font,font.plainSubstrByWidth(status,Math.max(1,width-split()-8)),split()+4,height-37,0xFFFFCC77,false);
+        g.fill(2,height-52,split()-2,height-30,0xFF20242A);
+        String selection=hasSelection()?selectionName():"No Selection";
+        g.text(font,font.plainSubstrByWidth(selection,Math.max(1,split()-(hasSelection()?134:52))),
+                48,height-46,hasSelection()?0xFFFFDD77:0xFFB9C8C1,false);
         super.extractRenderState(g,mx,my,delta);
     }
     private void journal() {

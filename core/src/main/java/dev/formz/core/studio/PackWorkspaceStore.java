@@ -22,6 +22,8 @@ public final class PackWorkspaceStore {
     public record Pack(PackMetadata metadata, Path folder, Instant modified) {
         public String id() { return metadata.id(); }
     }
+    public record ImportInfo(PackMetadata metadata,int items,int blocks,int furniture,
+                             List<String> problems,boolean conflict) {}
     private final Path root;
     private final ProjectStore projects;
     public PackWorkspaceStore(Path root) {
@@ -127,13 +129,19 @@ public final class PackWorkspaceStore {
         Pack p=get(id);
         var errors=new ArrayList<String>(); var warnings=new ArrayList<String>();
         new PackLoader().read(p.folder(),errors,warnings);
-        for(var d:p.metadata().dependencies()) {
-            try {
-                if(get(d.id()).metadata().version().compareTo(d.minimum())<0)
-                    errors.add("Dependency "+d.id()+" needs "+d.minimum());
-            } catch(FormzException e) { errors.add("Missing dependency: "+d.id()); }
-        }
+        checkDependencies(p.metadata(),errors,new HashSet<>());
         return List.copyOf(errors);
+    }
+    private void checkDependencies(PackMetadata meta,List<String> errors,Set<String> visiting) {
+        if(!visiting.add(meta.id())) {errors.add("Circular dependency: "+meta.id());return;}
+        for(var d:meta.dependencies()) {
+            try {
+                var needed=get(d.id()).metadata();
+                if(needed.version().compareTo(d.minimum())<0) errors.add("Dependency "+d.id()+" needs "+d.minimum());
+                else checkDependencies(needed,errors,visiting);
+            } catch(FormzException e) {errors.add("Missing dependency: "+d.id());}
+        }
+        visiting.remove(meta.id());
     }
     public void export(String id,Path target) throws FormzException {
         var errors=validate(id);
@@ -168,6 +176,8 @@ public final class PackWorkspaceStore {
         try {
             Path folder=source.toRealPath();
             String id=PackMetadata.parse(Json.readObject(SafePaths.resolve(folder,"pack.json"))).id();
+            var info=inspectFolder(folder);
+            if(!info.problems().isEmpty()) throw new FormzException("Invalid pack: "+info.problems().getFirst());
             var existing=list().stream().filter(p->p.id().equals(id)).toList();
             if(existing.size()==1 && existing.getFirst().folder().toRealPath().equals(folder)) return existing.getFirst();
             if(!existing.isEmpty()) throw new FormzException("Namespace already exists: "+id);
@@ -196,6 +206,107 @@ public final class PackWorkspaceStore {
             return get(id);
         } catch(IOException e) { throw new FormzException("Cannot open pack folder",e); }
         finally { if(staging!=null) cleanup(staging); }
+    }
+    /** Inspect an archive in isolation before making any changes to installed packs. */
+    public ImportInfo inspectArchive(Path archive) throws FormzException {
+        String file=archive.getFileName().toString().toLowerCase(Locale.ROOT);
+        if(!file.endsWith(".formz") && !file.endsWith(".zip")) throw new FormzException("Choose a .formz or .zip pack archive");
+        Path temp=null;
+        try {
+            temp=Files.createTempDirectory("formz-inspect-");
+            Path folder=FormzArchive.install(archive,temp);
+            return inspectFolder(folder);
+        } catch(IOException e) {throw new FormzException("Cannot inspect archive",e);}
+        finally {if(temp!=null) cleanup(temp);}
+    }
+    private ImportInfo inspectFolder(Path folder) throws FormzException {
+        var errors=new ArrayList<String>();
+        var pack=new PackLoader().read(folder,errors,new ArrayList<>());
+        var meta=PackMetadata.parse(Json.readObject(SafePaths.resolve(folder,"pack.json")));
+        int items=0,blocks=0,furniture=0;
+        if(pack!=null) for(var c:pack.content()) {
+            if(c instanceof dev.formz.core.content.ContentDefinition.Item) items++;
+            else if(c instanceof dev.formz.core.content.ContentDefinition.Block) blocks++;
+            else if(c instanceof dev.formz.core.content.ContentDefinition.Furniture) furniture++;
+        }
+        checkDependencies(meta,errors,new HashSet<>());
+        boolean conflict=list().stream().anyMatch(p->p.id().equals(meta.id()));
+        return new ImportInfo(meta,items,blocks,furniture,List.copyOf(errors),conflict);
+    }
+    /** Import a validated archive, optionally assigning a new namespace on conflict. */
+    public Pack importArchive(Path archive,String newId) throws FormzException {
+        var info=inspectArchive(archive);
+        if(!info.problems().isEmpty()) throw new FormzException("Invalid pack: "+info.problems().getFirst());
+        String id=newId==null?info.metadata().id():DefinitionParser.requireId(newId);
+        if(list().stream().anyMatch(p->p.id().equals(id))) throw new FormzException("Namespace already exists: "+id);
+        Path staging=null;
+        try {
+            Files.createDirectories(root);
+            staging=Files.createTempDirectory(root,".import-workspace-");
+            Path folder=FormzArchive.install(archive,staging);
+            if(!id.equals(info.metadata().id())) remapNamespace(folder,info.metadata().id(),id);
+            var checked=inspectFolder(folder);
+            if(!checked.problems().isEmpty()) throw new FormzException("Invalid imported pack: "+checked.problems().getFirst());
+            Path target=SafePaths.resolve(root,id);
+            if(Files.exists(target,LinkOption.NOFOLLOW_LINKS)) throw new FormzException("Pack folder already exists");
+            Files.move(folder,target);
+            return get(id);
+        } catch(IOException e) {throw new FormzException("Cannot import pack",e);}
+        finally {if(staging!=null) cleanup(staging);}
+    }
+    private void remapNamespace(Path folder,String oldId,String id) throws FormzException,IOException {
+        // Content and model JSON use relative paths and may also contain namespaced IDs.
+        try(var walk=Files.walk(folder)) {
+            for(Path file:walk.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))
+                    .filter(p->p.toString().toLowerCase(Locale.ROOT).endsWith(".json")
+                            || p.toString().toLowerCase(Locale.ROOT).endsWith(".bbmodel")
+                            || p.toString().toLowerCase(Locale.ROOT).endsWith(".gltf")).toList()) {
+                if(!file.equals(folder.resolve("pack.json")) && !Files.readString(file).contains(oldId+":")) continue;
+                var json=Json.readObject(file);
+                remapValues(json,oldId+":",id+":");
+                if(file.equals(folder.resolve("pack.json"))) json.addProperty("id",id);
+                write(file,json);
+            }
+        }
+    }
+    private static void remapValues(com.google.gson.JsonElement e,String from,String to) {
+        if(e.isJsonObject()) {
+            var o=e.getAsJsonObject();
+            for(var entry:new ArrayList<>(o.entrySet())) {
+                var v=entry.getValue();
+                if(v.isJsonPrimitive() && v.getAsJsonPrimitive().isString() && v.getAsString().startsWith(from))
+                    o.addProperty(entry.getKey(),to+v.getAsString().substring(from.length()));
+                else remapValues(v,from,to);
+            }
+        } else if(e.isJsonArray()) {
+            var a=e.getAsJsonArray();
+            for(int i=0;i<a.size();i++) {
+                var v=a.get(i);
+                if(v.isJsonPrimitive() && v.getAsJsonPrimitive().isString() && v.getAsString().startsWith(from))
+                    a.set(i,new com.google.gson.JsonPrimitive(to+v.getAsString().substring(from.length())));
+                else remapValues(v,from,to);
+            }
+        }
+    }
+    public Pack duplicate(String id,String newId) throws FormzException {
+        Path archive=null;
+        try {
+            archive=Files.createTempFile("formz-copy-",".formz");
+            export(id,archive);
+            return importArchive(archive,newId);
+        } catch(IOException e) {throw new FormzException("Cannot duplicate pack",e);}
+        finally {if(archive!=null) try {Files.deleteIfExists(archive);} catch(IOException ignored) {}}
+    }
+    public void trash(String id) throws FormzException {
+        Pack p=get(id);
+        for(Pack other:list()) for(var dep:other.metadata().dependencies())
+            if(!other.id().equals(id) && dep.id().equals(id))
+                throw new FormzException("Pack is required by "+other.id());
+        try {
+            Path trash=SafePaths.resolve(root,".studio-trash");
+            Files.createDirectories(trash);
+            Files.move(p.folder(),trash.resolve(id+"-"+UUID.randomUUID()));
+        } catch(IOException e) {throw new FormzException("Cannot move pack to trash",e);}
     }
     public List<String> recent() {
         try {

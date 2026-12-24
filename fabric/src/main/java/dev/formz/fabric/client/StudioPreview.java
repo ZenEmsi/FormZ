@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.model.Mesh;
 import dev.formz.core.studio.PreviewRenderer;
+import dev.formz.core.studio.MeshParts;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -19,8 +20,23 @@ final class StudioPreview implements AutoCloseable {
     private String revision="";
     private int rw,rh;
     private PreviewRenderer.View view;
+    private Mesh currentMesh;
+    private MeshParts parts;
+    MeshParts parts(Mesh mesh) {
+        if(mesh!=currentMesh) {currentMesh=mesh;parts=mesh==null?null:new MeshParts(mesh);revision="";}
+        return parts;
+    }
+    int pick(double x,double y) {
+        if(renderer==null || view==null || x<0 || y<0 || x>=view.width() || y>=view.height()) return -1;
+        return renderer.pick((int)(x*rw/view.width()),(int)(y*rh/view.height()));
+    }
     void draw(GuiGraphicsExtractor g,int x,int y,int width,int height,double[] bounds,
               PreviewRenderer.Camera camera,Mesh mesh,BufferedImage image,StructureSize size,String key) {
+        draw(g,x,y,width,height,bounds,camera,mesh,image,size,key,-1,false);
+    }
+    void draw(GuiGraphicsExtractor g,int x,int y,int width,int height,double[] bounds,
+              PreviewRenderer.Camera camera,Mesh mesh,BufferedImage image,StructureSize size,String key,
+              int selected,boolean selectable) {
         if(width<8 || height<8 || mesh==null) return;
         double ratio=Math.min(1,512.0/Math.max(width,height));
         int w=Math.max(1,(int)(width*ratio)), h=Math.max(1,(int)(height*ratio));
@@ -32,10 +48,11 @@ final class StudioPreview implements AutoCloseable {
             renderer=new PreviewRenderer(w,h);
         }
         view=PreviewRenderer.view(width,height,bounds,camera);
-        String next=key+"|"+camera+"|"+w+"x"+h+"|"+size+"|"+java.util.Arrays.toString(bounds);
+        MeshParts groups=selectable?parts(mesh):null;
+        String next=key+"|"+camera+"|"+w+"x"+h+"|"+size+"|"+selected+"|"+java.util.Arrays.toString(bounds);
         if(!next.equals(revision)) {
             var scaled=new PreviewRenderer.Camera(camera.yaw(),camera.pitch(),camera.zoom(),camera.panX()*ratio,camera.panY()*ratio);
-            renderer.render(PreviewRenderer.view(w,h,bounds,scaled),mesh,image,size);
+            renderer.render(PreviewRenderer.view(w,h,bounds,scaled),mesh,image,size,groups,selected);
             int[] pixels=renderer.pixels();
             NativeImage nativeImage=texture.getPixels();
             for(int py=0;py<h;py++) for(int px=0;px<w;px++) {
@@ -51,6 +68,6 @@ final class StudioPreview implements AutoCloseable {
     PreviewRenderer.View view() { return view; }
     @Override public void close() {
         if(texture!=null) Minecraft.getInstance().getTextureManager().release(id);
-        texture=null; renderer=null; view=null; revision="";
+        texture=null; renderer=null; view=null; revision="";currentMesh=null;parts=null;
     }
 }

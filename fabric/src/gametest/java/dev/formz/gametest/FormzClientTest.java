@@ -109,6 +109,7 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Pack Library",false);
             for(int i=0;i<8 && !studioVisible(context,"Modern Furniture");i++) studioButton(context,">",false);
             studioButton(context,"Modern Furniture",true);
+            studioButton(context,"Open",false);
             studioButton(context,"Furniture",false);
             for(int i=0;i<8;i++) {
                 boolean visible=studioVisible(context,"Studio Test");
@@ -119,12 +120,29 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Open Editor",false);
             context.waitTicks(10);
             context.takeScreenshot("8_studio_preview");
+            studioButton(context,"Parts",false);
+            studioButton(context,"Part 1",true);
+            studioButton(context,"Edit",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Selected Object")),
+                    "Selected model part did not open its inspector");
+            studioButton(context,"Back",false);
+            studioButton(context,"Clear",false);
             studioButton(context,"Next",false);
             studioButton(context,"Choose from pack",false);
             studioButton(context,"textures/",true);
             studioButton(context,"Next",false);
             studioButton(context,"Custom Size",true);
-            studioButton(context,"+",false);
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.AbstractSliderButton slider
+                        && slider.getMessage().getString().startsWith("Width")) {
+                    var click=new MouseButtonEvent(slider.getX()+slider.getWidth()*.7,slider.getY()+10,
+                            new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0));
+                    c.gui.screen().mouseClicked(click,false);c.gui.screen().mouseReleased(click);break;
+                }
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("Width exact value")) {box.setValue("2");return;}
+                throw new AssertionError("Width slider input missing");
+            });
             studioButton(context,"Next",false);
             studioButton(context,"Seats: Off",false);
             studioButton(context,"Add Seat",false);

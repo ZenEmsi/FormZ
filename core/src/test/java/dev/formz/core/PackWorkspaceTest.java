@@ -3,6 +3,7 @@ package dev.formz.core;
 import dev.formz.core.io.Json;
 import dev.formz.core.studio.PackWorkspaceStore;
 import dev.formz.core.studio.ProjectStore;
+import dev.formz.core.pack.FormzArchive;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -54,5 +55,34 @@ public class PackWorkspaceTest {
         data.addProperty("texture",packs.projects().importAsset("test",png,true));
         var saved=packs.projects().save("test",ProjectStore.Kind.BLOCK,data,null);
         assertTrue(saved.file().startsWith(root.resolve("different_folder")));
+    }
+    @Test public void reviewImportConflictAndInvalidResources() throws Exception {
+        var packs=new PackWorkspaceStore(temp.newFolder("installed packs").toPath());
+        packs.create("First","first","","","1",null);
+        var png=temp.getRoot().toPath().resolve("a texture.png");
+        ImageIO.write(new BufferedImage(16,16,BufferedImage.TYPE_INT_ARGB),"png",png.toFile());
+        String texture=packs.projects().importAsset("first",png,true);
+        var data=Json.parseObject("{\"id\":\"thing\",\"name\":\"Thing\",\"custom\":\"first:thing\"}","test");
+        data.addProperty("texture",texture);
+        packs.projects().save("first",ProjectStore.Kind.ITEM,data,null);
+        var archive=temp.getRoot().toPath().resolve("a pack.formz");
+        packs.export("first",archive);
+        assertTrue(packs.inspectArchive(archive).conflict());
+        var copy=packs.importArchive(archive,"second");
+        assertEquals("second",copy.id());
+        assertEquals("second:thing",packs.projects().open(packs.content("second").getFirst()).get("custom").getAsString());
+        assertEquals(1,packs.content("first").size());
+        assertTrue(packs.validate("second").isEmpty());
+        var roundtrip=temp.getRoot().toPath().resolve("second.formz");
+        packs.export("second",roundtrip);
+        assertFalse(packs.inspectArchive(roundtrip).conflict()==false);
+        java.nio.file.Files.delete(packs.get("first").folder().resolve(texture));
+        var broken=temp.getRoot().toPath().resolve("broken.formz");
+        FormzArchive.export(packs.get("first").folder(),broken);
+        assertFalse(packs.inspectArchive(broken).problems().isEmpty());
+        try {packs.importArchive(broken,"third");fail("missing texture accepted");} catch(FormzException expected) {}
+        try {packs.openFolder(temp.newFolder("invalid folder").toPath());fail("invalid folder accepted");} catch(FormzException expected) {}
+        packs.trash("second");
+        assertEquals(1,packs.list().size());
     }
 }
