@@ -29,6 +29,12 @@ jobs:
         working-directory: fabric
         run: gradle build
 
+      - name: Check that the example packs are inside the mod
+        run: |
+          for id in modern_furniture fantasy_items decoration_blocks; do
+            unzip -l fabric/build/libs/formz-*.jar | grep "formz_examples/$id.formz"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: formz-mod
@@ -42,8 +48,7 @@ jobs:
         if: vars.MINECRAFT_EULA == 'true'
         working-directory: fabric
         run: |
-          mkdir -p run/FormZ/pack
-          cp -r ../examples/. run/FormZ/pack/
+          mkdir -p run
           echo "eula=true" > run/eula.txt
           timeout 600 gradle runServer > server.log 2>&1 &
           for i in $(seq 1 120); do

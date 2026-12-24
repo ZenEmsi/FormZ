@@ -1,5 +1,7 @@
 package dev.formz.fabric;
 
+import dev.formz.core.FormzException;
+import dev.formz.core.pack.ExamplePacks;
 import dev.formz.core.pack.PackLoader;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
@@ -24,6 +26,13 @@ public final class FormzMod implements ModInitializer {
             return;
         }
         LOG.info("Pack folder: {}", packs.toAbsolutePath().normalize());
+        try {
+            ExamplePacks.installOnce(id -> FormzMod.class.getResourceAsStream("/formz_examples/" + id + ".formz"),
+                    packs, packs.resolveSibling("examples-installed.txt"))
+                    .forEach(id -> LOG.info("Installed example pack {}", id));
+        } catch (FormzException e) {
+            LOG.error(e.getMessage(), e);
+        }
         PackLoader.Result result = new PackLoader().load(packs);
         result.errors().forEach(LOG::error);
         result.warnings().forEach(LOG::warn);

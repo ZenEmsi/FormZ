@@ -9,6 +9,7 @@ import dev.formz.core.io.SafePaths;
 import dev.formz.core.model.Mesh;
 import dev.formz.core.model.ModelLoader;
 import dev.formz.core.model.ModelTransform;
+import dev.formz.core.pack.ExamplePacks;
 import dev.formz.core.pack.FormzArchive;
 import dev.formz.core.pack.PackLoader;
 import dev.formz.core.sitting.BodyLock;
@@ -200,6 +201,31 @@ public class CoreTest {
             }
         }
         assertThrows(FormzException.class, () -> FormzArchive.install(archive, installed.getParent()));
+    }
+
+    @Test
+    public void examplesInstallOnceAndStayDeleted() throws Exception {
+        Path root = temp.newFolder().toPath();
+        Path packs = Files.createDirectories(root.resolve("pack"));
+        Path marker = root.resolve("marker.txt");
+        ExamplePacks.Source source = id -> {
+            Path archive = root.resolve(id + ".formz");
+            try {
+                FormzArchive.export(EXAMPLES.resolve(id), archive);
+            } catch (FormzException e) {
+                throw new IOException(e);
+            }
+            return Files.newInputStream(archive);
+        };
+        // The player already has one example, under a different folder name.
+        Path own = Files.createDirectories(packs.resolve("mine"));
+        Files.copy(EXAMPLES.resolve("fantasy_items/pack.json"), own.resolve("pack.json"));
+        assertEquals(java.util.List.of("modern_furniture", "decoration_blocks"),
+                ExamplePacks.installOnce(source, packs, marker));
+        assertEquals(java.util.List.of(), new PackLoader().load(packs).errors());
+        Files.move(packs.resolve("modern_furniture"), root.resolve("removed"));
+        assertTrue(ExamplePacks.installOnce(source, packs, marker).isEmpty());
+        assertFalse(Files.exists(packs.resolve("modern_furniture")));
     }
 
     @Test

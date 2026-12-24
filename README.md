@@ -7,6 +7,9 @@ The engine in `core/` does not depend on Minecraft.
 GitHub Actions builds both; the mod JAR is the `formz-mod` artifact of a successful run.
 To build the mod yourself: `cd fabric && gradle build` (Java 25, Gradle 9.6.0).
 
+On first start the mod installs the three example packs into `FormZ/pack/`. It never overwrites a
+pack, and `FormZ/examples-installed.txt` stops deleted examples from coming back.
+
 ## Status against the brief
 
 | Area | State |

@@ -22,3 +22,15 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 25
     options.encoding = 'UTF-8'
 }
+
+// Each example pack ships inside the mod as a .formz archive.
+['modern_furniture', 'fantasy_items', 'decoration_blocks'].each { id ->
+    def archive = tasks.register("examplePack_$id", Zip) {
+        from "../examples/$id"
+        archiveFileName = "${id}.formz"
+        destinationDirectory = layout.buildDirectory.dir('examplePacks')
+    }
+    tasks.named('processResources') {
+        from(archive) { into 'formz_examples' }
+    }
+}
