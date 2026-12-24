@@ -23,6 +23,7 @@ public final class FormzMod implements ModInitializer {
             LOG.error("Cannot create {}", packs, e);
             return;
         }
+        LOG.info("Pack folder: {}", packs.toAbsolutePath().normalize());
         PackLoader.Result result = new PackLoader().load(packs);
         result.errors().forEach(LOG::error);
         result.warnings().forEach(LOG::warn);
