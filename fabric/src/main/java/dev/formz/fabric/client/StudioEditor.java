@@ -33,7 +33,8 @@ import javax.imageio.ImageIO;
 /** Edits runtime definitions, preserving fields unknown to the form. */
 final class StudioEditor extends Screen {
     private record Field(String key, String type) {}
-    private final StudioScreen parent;
+    private final Screen parent;
+    private final String lockedNamespace;
     private final ProjectStore store;
     private final ProjectStore.Kind kind;
     private ProjectStore.Project original;
@@ -66,18 +67,19 @@ final class StudioEditor extends Screen {
     private String journalSnapshot="";
     private long nextJournal;
 
-    StudioEditor(StudioScreen parent, ProjectStore store, ProjectStore.Kind kind,
+    StudioEditor(Screen parent, ProjectStore store, ProjectStore.Kind kind,
                  ProjectStore.Project project, boolean duplicate) {
         this(parent,store,kind,project,duplicate,null);
     }
-    StudioEditor(StudioScreen parent, ProjectStore store, ProjectStore.Kind kind,
+    StudioEditor(Screen parent, ProjectStore store, ProjectStore.Kind kind,
                  ProjectStore.Project project, boolean duplicate, JsonObject recovery) {
-        super(Component.literal("FormZ Studio"));
+        super(Component.literal("Content Editor"));
         this.parent = parent; this.store = store; this.kind = kind;
         drafts=new DraftStore(dev.formz.fabric.FormzContent.packDirectory());
         ownsDraft=recovery!=null || !drafts.exists();
         JsonObject initial = new JsonObject();
-        namespace = project == null ? "studio" : project.namespace();
+        lockedNamespace=parent instanceof PackWorkspaceScreen workspace ? workspace.namespace() : null;
+        namespace = lockedNamespace!=null ? lockedNamespace : project == null ? "studio" : project.namespace();
         if (project != null) {
             try { initial = store.open(project); }
             catch (FormzException e) { message = e.getMessage(); }
@@ -90,7 +92,10 @@ final class StudioEditor extends Screen {
         history = new ProjectHistory(initial);
         if (recovery!=null) {
             try {
-                namespace=Json.string(recovery,"namespace");
+                String recoveredNamespace=Json.string(recovery,"namespace");
+                if(lockedNamespace!=null && !lockedNamespace.equals(recoveredNamespace))
+                    throw new FormzException("Draft belongs to another pack");
+                namespace=recoveredNamespace;
                 history.replace(Json.object(recovery,"definition"));
                 message="Recovery draft opened";
             } catch(FormzException e) { message=e.getMessage(); }
@@ -148,7 +153,10 @@ final class StudioEditor extends Screen {
     }
     private void change(Field field, String text) {
         message="";
-        if (field.key.equals("@namespace")) { namespace = text; previewKey = ""; return; }
+        if (field.key.equals("@namespace")) {
+            if(lockedNamespace==null) {namespace = text; previewKey = "";}
+            return;
+        }
         JsonObject next = history.current();
         JsonObject obj = container(next, field.key, true);
         String key = leaf(field.key);
@@ -217,6 +225,7 @@ final class StudioEditor extends Screen {
                     EditBox box = new EditBox(font, x, y + 9, right, 19, Component.literal(field.key));
                     box.setMaxLength(field.type.equals("json") ? 8192 : 512);
                     box.setValue(value(field));
+                    if(field.key.equals("@namespace") && lockedNamespace!=null) box.setEditable(false);
                     box.setResponder(v -> change(field, v));
                     addRenderableWidget(box);
                 }
@@ -418,6 +427,12 @@ final class StudioEditor extends Screen {
         if(step==1) {
             button("Import model…",x,y,w,()->importFile(false),"Choose a model. A matching texture is imported automatically.");
             button("Import texture…",x,y+23,w,()->importFile(true),"Choose a PNG texture.");
+            button("Choose from pack",x,y+46,w,()->{
+                try {
+                    store.packRoot(namespace);
+                    minecraft.gui.setScreen(new PackAssetPicker(this,store,namespace,this::selectAsset));
+                } catch(FormzException e) {message="Save or create the pack first: "+e.getMessage();}
+            },"Reuse a model or texture already in this pack.");
         }
         if(step==2 && kind!=ProjectStore.Kind.ITEM) {
             var size=dimensions();
@@ -766,6 +781,11 @@ final class StudioEditor extends Screen {
             if(!texture && kind!=ProjectStore.Kind.ITEM) generateCollision();
             refresh();
         } catch (FormzException e) { message = e.getMessage(); }
+    }
+    private void selectAsset(String path,boolean texture) {
+        change(f(texture?"texture":"model","text"),path);
+        if(!texture && kind!=ProjectStore.Kind.ITEM) generateCollision();
+        message="Selected "+path;
     }
     private void generateCollision() {
         JsonObject next=history.current();
@@ -1122,8 +1142,8 @@ final class StudioEditor extends Screen {
                 g.text(font,label,split()+4,y,0xFFB9C8C1,false); y+=38;
             }
             if(step==1) {
-                g.text(font,"Model: "+(mesh==null?"None":"Loaded"),split()+4,140,0xFFB9C8C1,false);
-                g.text(font,"Texture: "+(image==null?"None":"Loaded"),split()+4,152,0xFFB9C8C1,false);
+                g.text(font,"Model: "+(mesh==null?"None":"Loaded"),split()+4,150,0xFFB9C8C1,false);
+                g.text(font,"Texture: "+(image==null?"None":"Loaded"),split()+4,162,0xFFB9C8C1,false);
             }
             if(step==2 && kind!=ProjectStore.Kind.ITEM) {
                 var d=dimensions();
@@ -1174,7 +1194,7 @@ final class StudioEditor extends Screen {
             armed=true; message="Press Back again to discard unsaved changes."; return;
         }
         if (ownsDraft) try { drafts.clear(); } catch(FormzException e) { message=e.getMessage(); return; }
-        minecraft.gui.setScreen(new StudioScreen());
+        minecraft.gui.setScreen(parent);
     }
     @Override public boolean isPauseScreen() { return false; }
 }

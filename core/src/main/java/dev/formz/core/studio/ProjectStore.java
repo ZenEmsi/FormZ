@@ -98,6 +98,8 @@ public final class ProjectStore {
             }
         }
         try {
+            // An explicitly created pack may have no definitions yet, or its folder
+            // may have a different name from its namespace.
             if (pack == null) pack = ensurePack(namespace);
             checkAssets(pack, data);
             Path dir = SafePaths.resolve(pack, kind.directory);
@@ -226,6 +228,67 @@ public final class ProjectStore {
         }
         try { Files.delete(target); }
         catch(IOException e) { throw new FormzException("Cannot remove asset",e); }
+    }
+
+    public void validateAsset(String namespace,String relative,boolean texture) throws FormzException {
+        Path pack=packRoot(namespace);
+        if(!relative.startsWith(texture?"textures/":"models/")) throw new FormzException("Wrong asset type");
+        Path file=SafePaths.resolve(pack,relative);
+        if(texture) TextureInspector.inspect(file); else ModelLoader.load(file,pack);
+    }
+
+    /** Copy or rename within the same pack and update direct content references on rename. */
+    public String transferAsset(String namespace,String relative,String filename,boolean texture,boolean rename)
+            throws FormzException {
+        Path pack=packRoot(namespace);
+        String prefix=texture?"textures/":"models/";
+        if(!relative.startsWith(prefix) || !filename.matches("[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+"))
+            throw new FormzException("Use a file name with its original extension");
+        String next=prefix+filename;
+        Path from=SafePaths.resolve(pack,relative), to=SafePaths.resolve(pack,next);
+        if(!Files.isRegularFile(from,LinkOption.NOFOLLOW_LINKS) || Files.exists(to,LinkOption.NOFOLLOW_LINKS))
+            throw new FormzException("Source missing or destination already exists");
+        String oldName=from.getFileName().toString();
+        if(!filename.substring(filename.lastIndexOf('.')).equalsIgnoreCase(oldName.substring(oldName.lastIndexOf('.'))))
+            throw new FormzException("Keep the original file extension");
+        // Models can reference other files. Refuse a rename when a model may
+        // depend on this filename, so external references cannot silently break.
+        if(rename) {
+            try(var files=Files.walk(pack.resolve("models"))) {
+                for(Path p:files.filter(f->Files.isRegularFile(f,LinkOption.NOFOLLOW_LINKS)).toList()) {
+                    if(p.equals(from) || Files.size(p)>32L*1024*1024) continue;
+                    String n=p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                    if((n.endsWith(".gltf") || n.endsWith(".obj") || n.endsWith(".mtl") || n.endsWith(".json"))
+                            && Files.readString(p).contains(oldName))
+                        throw new FormzException("Another model references "+oldName+"; update its references first");
+                }
+            } catch(NoSuchFileException ignored) { /* No model folder. */ }
+            catch(IOException e) { throw new FormzException("Cannot check model references",e); }
+        }
+        var originals=new java.util.LinkedHashMap<Path,String>();
+        boolean copied=false;
+        try {
+            Files.copy(from,to);
+            copied=true;
+            validateAsset(namespace,next,texture);
+            if(rename) {
+                String key=texture?"texture":"model";
+                for(Project p:list()) if(p.namespace().equals(namespace)) {
+                    JsonObject data=open(p);
+                    if(relative.equals(Json.string(data,key,null))) {
+                        originals.put(p.file(),data.toString());
+                        data.addProperty(key,next);
+                        atomic(p.file(),JSON.toJson(data));
+                    }
+                }
+                Files.delete(from);
+            }
+            return next;
+        } catch(IOException | FormzException e) {
+            for(var entry:originals.entrySet()) try {atomic(entry.getKey(),entry.getValue());} catch(IOException ignored) {}
+            if(copied) try {Files.deleteIfExists(to);} catch(IOException ignored) {}
+            throw new FormzException("Asset operation failed: "+e.getMessage(),e);
+        }
     }
 
     public static void validate(Kind kind, JsonObject o) throws FormzException {

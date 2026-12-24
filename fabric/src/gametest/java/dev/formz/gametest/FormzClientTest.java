@@ -80,6 +80,25 @@ public class FormzClientTest implements FabricClientGameTest {
         try {
             var packs=context.computeOnClient(c->FormzContent.packDirectory());
             var store=new ProjectStore(packs);
+            context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
+            context.waitTicks(5);
+            studioButton(context,"Create New Pack",false);
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("Pack name")) {box.setValue("Workspace Test");return;}
+                throw new AssertionError("Pack name field missing");
+            });
+            studioButton(context,"Create & Open",false);
+            require(java.nio.file.Files.isRegularFile(packs.resolve("workspace_test/pack.json")),"Pack wizard did not create a pack");
+            studioButton(context,"Items",false);
+            studioButton(context,"Create New",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Content Editor")),
+                    "Pack did not open the Content Editor");
+            context.runOnClient(c->c.gui.screen().onClose());
+            studioButton(context,"Dashboard",false);
+            context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
+            java.nio.file.Files.delete(packs.resolve("workspace_test/pack.json"));
+            java.nio.file.Files.delete(packs.resolve("workspace_test"));
             var data=Json.parseObject("""
                     {"id":"studio_test","name":"Studio Test","model":"models/sofa.json",
                      "texture":"textures/sofa.png"}
@@ -87,11 +106,22 @@ public class FormzClientTest implements FabricClientGameTest {
             store.save("modern_furniture",ProjectStore.Kind.FURNITURE,data,null);
             context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             context.waitTicks(5);
+            studioButton(context,"Pack Library",false);
+            for(int i=0;i<8 && !studioVisible(context,"Modern Furniture");i++) studioButton(context,">",false);
+            studioButton(context,"Modern Furniture",true);
+            studioButton(context,"Furniture",false);
+            for(int i=0;i<8;i++) {
+                boolean visible=studioVisible(context,"Studio Test");
+                if(visible) break;
+                studioButton(context,">",false);
+            }
             studioButton(context,"Studio Test",true);
-            studioButton(context,"Edit",false);
+            studioButton(context,"Open Editor",false);
             context.waitTicks(10);
             context.takeScreenshot("8_studio_preview");
             studioButton(context,"Next",false);
+            studioButton(context,"Choose from pack",false);
+            studioButton(context,"textures/",true);
             studioButton(context,"Next",false);
             studioButton(context,"Custom Size",true);
             studioButton(context,"+",false);
@@ -117,6 +147,10 @@ public class FormzClientTest implements FabricClientGameTest {
             context.runOnClient(c->c.gui.setScreen(null));
             store.delete(project);
         } catch(Exception e) {throw new AssertionError("Studio workflow failed",e);}
+    }
+    private static boolean studioVisible(ClientGameTestContext context,String label) {
+        return context.computeOnClient(c->c.gui.screen().children().stream()
+                .anyMatch(child->child instanceof Button b && b.getMessage().getString().startsWith(label)));
     }
     private static void studioButton(ClientGameTestContext context,String label,boolean prefix) {
         context.runOnClient(c->{

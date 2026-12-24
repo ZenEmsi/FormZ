@@ -1,5 +1,26 @@
 # FormZ Studio
 
+## Pack workspaces
+
+Open **K → FormZ Studio** to see recent packs and the pack library. Create a
+pack with a name and generated ID, or open a local pack folder. Import Pack
+installs a .formz archive into the local pack directory and rejects duplicate
+namespaces. Opening a folder outside the pack directory copies it into the
+workspace after checking its namespace.
+
+Each workspace has an overview and separate Items, Blocks, Furniture and Assets
+views. Create New opens the Content Editor with the current pack selected.
+Search, sort and multi-select operate within that pack. Asset Editor supports
+preview, validation and replacement. Renaming an asset updates direct content
+references. Renames that may affect references from other models are refused.
+Deleting referenced assets is blocked.
+
+Pack Settings edits metadata and the optional pack.png icon. Save writes the
+current pack metadata. Content and asset changes are saved by their editors.
+Export Pack validates the selected pack and writes its folder to a .formz
+archive. Existing pack IDs and relative asset paths are preserved. Use Reload
+Runtime on the dashboard to apply changes to a singleplayer world.
+
 ## Guided workspace
 
 Basic opens by default. Follow the five steps to name content, import assets,
@@ -20,17 +41,14 @@ Test in World saves and reloads the project and gives the content to the
 Creative player in singleplayer. Save & Apply reloads without giving an item.
 The top Save button saves the project without reloading.
 
-Open the FormZ menu with **K**, then choose **FormZ Studio**. Studio edits local
-packs in `FormZ/pack/` under the Minecraft game directory. Create an item, block
-or furniture project, set its namespace, ID and name, and import or assign a
-texture or model. Save the project, then use **Reload** in Studio to apply it.
+Studio edits local packs in `FormZ/pack/` under the Minecraft game directory.
+Open a pack before creating an item, block or furniture project. The Content
+Editor retains its Basic, Advanced and Expert modes.
 The existing FormZ registry reserves slots for content added during a session.
 When slots run out, restart the game. Multiplayer requires the server and
 clients to have matching content. Studio reload is limited to singleplayer.
 
-The library supports search, type filters, editing, duplication, deletion and
-pack import/export. The asset browser imports, validates, replaces and removes
-assets within a namespace. Referenced assets cannot be removed through Studio.
+Referenced assets cannot be removed through Studio.
 An active editor periodically writes a recovery journal. Recover or discard it
 from the dashboard after an interrupted session.
 
