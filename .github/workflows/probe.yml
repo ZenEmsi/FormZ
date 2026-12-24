@@ -19,36 +19,29 @@ jobs:
           M=net.minecraft
           F=net.fabricmc.fabric.api
           p() { echo "=== $1"; javap -protected -cp "$CP" "$1" | grep -vE 'lambda\$' | grep -E "${2:-.}" || true; }
-          p $M.world.entity.Entity ' turn\(|onPassengerTurned|positionRider|getPassengerAttachmentPoint|getDismountLocationForPassenger|defineSynchedData|readAdditionalSaveData|addAdditionalSaveData|hurtServer| tick\(|startRiding|stopRiding|ejectPassengers|discard|getPassengers|getFirstPassenger|setYRot|setXRot|getYRot|setYHeadRot|setYBodyRot| yRotO| xRotO|getEntityData|level\(\)|blockPosition|setPos\(|canAddPassenger|couldAcceptPassenger|Entity\('
-          p $M.world.entity.LivingEntity 'yBodyRot|yHeadRot|getDismountLocation|addEffect|heal\('
-          p "$M.world.entity.EntityType\$Builder"
-          p $M.network.syncher.SynchedEntityData 'define|get\(|set\('
-          p "$M.network.syncher.SynchedEntityData\$Builder"
-          p $M.network.syncher.EntityDataSerializers ' FLOAT| BOOLEAN| INT;'
-          p $M.client.renderer.entity.EntityRenderers 'register'
-          p $M.client.renderer.entity.NoopRenderer
-          p $M.world.item.Item ' use\(|useOn|inventoryTick|hurtEnemy|appendHoverText|getName|interactLivingEntity|onCraftedBy'
-          p "$M.world.item.Item\$Properties"
-          p $M.world.item.ItemCooldowns 'addCooldown|isOnCooldown'
-          p $M.world.item.Rarity
-          p $M.world.item.component.ItemLore 'ItemLore\('
-          p $M.core.component.DataComponents ' MAX_STACK_SIZE| MAX_DAMAGE| DAMAGE;| RARITY| LORE| UNBREAKABLE'
-          p $M.world.item.ItemStack ' set\(|hurtAndBreak|getComponents| has\(| get\('
-          p $M.world.InteractionResult
-          p $M.world.level.block.state.BlockBehaviour 'useWithoutItem|useItemOn|getSoundType|affectNeighborsAfterRemoval|onRemove| tick\('
-          p $M.world.level.block.SoundType ' WOOD| STONE| METAL| WOOL| GLASS| SAND| GRAVEL| GRASS| AMETHYST'
-          p $M.world.level.Level 'playSound|getEntitiesOfClass|addFreshEntity|getBlockState|isClientSide|dimension\('
-          p $M.world.level.EntityGetter 'getEntitiesOfClass'
-          p $M.core.Registry 'getOptional| get\(|getValue'
-          p $M.core.registries.BuiltInRegistries 'SOUND_EVENT|MOB_EFFECT|ENTITY_TYPE'
-          p $M.world.effect.MobEffectInstance 'MobEffectInstance\('
-          p $M.resources.Identifier 'tryParse|parse'
-          p $M.resources.ResourceKey 'identifier|location| create'
-          p $M.world.entity.player.Player 'getCooldowns|sendOverlayMessage|sendSystemMessage|isSecondaryUseActive|isShiftKeyDown|isPassenger|isSpectator'
-          p $M.client.player.LocalPlayer 'isPassenger|rideTick|startRiding'
-          p $M.server.level.ServerPlayer 'startRiding|stopRiding|disconnect|connection'
-          for j in $(echo "$CP" | tr ':' '\n' | grep -E 'events-interaction|lifecycle|networking|rendering'); do unzip -l "$j" | grep -oE 'net/fabricmc/fabric/api/.*\.class'; done | grep -E 'EntityRender|AttackEntityCallback|AttackBlockCallback|UseBlockCallback|ServerPlayConnectionEvents|ServerTickEvents'
-          p $F.event.player.AttackEntityCallback
-          p $F.event.player.AttackBlockCallback
-          p $F.networking.v1.ServerPlayConnectionEvents
-          echo "=== useOn"; javap -c -cp "$CP" $M.world.entity.Entity | grep -A40 'public void turn(double, double);' | head -45
+          echo "=== mouse"; javap -constants -cp "$CP" com.mojang.blaze3d.platform.InputConstants | grep -iE 'MOUSE|KEY_LSHIFT|KEY_1 |KEY_E '
+          p $M.client.input.MouseButtonEvent
+          p $M.client.input.MouseButtonInfo
+          p $M.client.input.KeyEvent
+          p $M.client.input.InputWithModifiers
+          p $M.client.input.CharacterEvent
+          p $M.client.gui.GuiGraphicsExtractor ' blit\(|blitSprite|setTooltipForNextFrame|nextStratum'
+          p $M.client.renderer.RenderPipelines ' GUI_TEXTURED'
+          p $M.client.gui.screens.Screen 'mouseDragged|mouseReleased|charTyped|keyPressed|removed|getTooltipFromItem|setFocused|setInitialFocus|extractBackground'
+          p "$M.client.gui.components.events.ContainerEventHandler" 'mouseDragged|mouseReleased'
+          p $M.client.gui.components.EditBox 'setBordered|setTextColor|setMaxLength|setFocused|canConsumeInput|isFocused'
+          p $M.client.Options ' keyInventory| keyHotbarSlots| keyShift| keyUse'
+          p $M.client.Minecraft 'hasShiftDown|getWindow'
+          p com.mojang.blaze3d.platform.Window 'getGuiScale|getGuiScaledWidth'
+          p $F.client.gametest.v1.TestInput
+          p "$F.client.gametest.v1.context.ClientGameTestContext" 'getInput'
+          for j in $(echo "$CP" | tr ':' '\n' | grep -E 'client-gametest'); do unzip -l "$j" | grep -oE 'net/fabricmc/fabric/api/client/gametest/.*Input.*\.class'; done
+          MC=$(echo "$CP" | tr ':' '\n' | grep -E 'minecraft-merged|minecraft-client' | head -1)
+          unzip -l "$MC" | grep -oE 'assets/minecraft/textures/gui/(container/creative_inventory/.*|sprites/container/creative_inventory/.*|sprites/container/slot_highlight.*)\.png'
+          python3 - "$MC" <<'PY'
+          import zipfile,sys,base64
+          z=zipfile.ZipFile(sys.argv[1])
+          for n in ['tab_item_search','tab_items']:
+              d=z.read('assets/minecraft/textures/gui/container/creative_inventory/%s.png'%n)
+              print('SIZE',n,int.from_bytes(d[16:20],'big'),int.from_bytes(d[20:24],'big'))
+          PY
