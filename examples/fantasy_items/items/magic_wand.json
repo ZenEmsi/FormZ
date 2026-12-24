@@ -5,5 +5,22 @@
   "texture": "textures/magic_wand.png",
   "max_stack_size": 1,
   "rarity": "rare",
-  "cooldown_ticks": 40
+  "cooldown_ticks": 40,
+  "on_use": [
+    {
+      "type": "message",
+      "text": "The wand hums. You feel light on your feet."
+    },
+    {
+      "type": "sound",
+      "sound": "minecraft:block.amethyst_block.chime",
+      "pitch": 1.4
+    },
+    {
+      "type": "effect",
+      "effect": "minecraft:speed",
+      "duration_ticks": 200,
+      "amplifier": 1
+    }
+  ]
 }

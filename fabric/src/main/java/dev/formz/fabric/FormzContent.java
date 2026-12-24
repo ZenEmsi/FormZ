@@ -8,12 +8,21 @@ import dev.formz.core.content.HeightMode;
 import dev.formz.core.content.SlotAllocator;
 import dev.formz.core.pack.PackLoader;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
@@ -51,11 +60,15 @@ public final class FormzContent {
 
     private static final Map<String, FormzBlock> BLOCKS = new LinkedHashMap<>();
     private static final Map<String, Item> ITEMS = new LinkedHashMap<>();
+    private static final Map<String, FormzItem> CUSTOM_ITEMS = new LinkedHashMap<>();
+    private static final java.util.Set<String> OWN_ITEM_NAMES = new java.util.HashSet<>();
     private static final java.util.Set<String> OWN_NAMES = new java.util.HashSet<>();
     private static volatile List<Entry> entries = List.of();
     private static volatile List<String> loadErrors = List.of();
     private static volatile List<String> loadWarnings = List.of();
     private static SlotAllocator slots;
+    private static SlotAllocator itemSlots;
+    private static EntityType<FormzSeat> seatType;
     private static Path packDirectory;
 
     private FormzContent() {}
@@ -64,10 +77,13 @@ public final class FormzContent {
     public static List<String> loadErrors() { return loadErrors; }
     public static List<String> loadWarnings() { return loadWarnings; }
     public static Path packDirectory() { return packDirectory; }
+    public static EntityType<FormzSeat> seatType() { return seatType; }
 
     static void start(Path packs) throws FormzException {
         packDirectory = packs;
         slots = new SlotAllocator(packs.resolveSibling("slots.json"), SLOTS);
+        itemSlots = new SlotAllocator(packs.resolveSibling("item-slots.json"), SLOTS, "item_slot_");
+        registerSeat();
         PackLoader.Result result = load();
         Map<String, ContentDefinition> content = placeable(result);
         Map<String, ContentDefinition> bySlot = new LinkedHashMap<>();
@@ -75,10 +91,19 @@ public final class FormzContent {
             if (slots.hasSlot(name)) bySlot.put(slots.registryPath(name), definition);
             else { OWN_NAMES.add(name); register(name, definition); }
         });
-        for (int i = 0; i < SLOTS; i++) register(SlotAllocator.slotName(i), bySlot.get(SlotAllocator.slotName(i)));
+        for (int i = 0; i < SLOTS; i++) register(slots.slotName(i), bySlot.get(slots.slotName(i)));
+        Map<String, ContentDefinition.Item> items = items(result);
+        Map<String, ContentDefinition.Item> itemsBySlot = new LinkedHashMap<>();
+        items.forEach((name, definition) -> {
+            if (itemSlots.hasSlot(name)) itemsBySlot.put(itemSlots.registryPath(name), definition);
+            else { OWN_ITEM_NAMES.add(name); registerItem(name, definition); }
+        });
+        for (int i = 0; i < SLOTS; i++) registerItem(itemSlots.slotName(i), itemsBySlot.get(itemSlots.slotName(i)));
         apply(result, content);
+        registerAttacks();
         createTab();
-        LOG.info("Registered {} furniture and block entries and {} spare slots", OWN_NAMES.size(), SLOTS);
+        LOG.info("Registered {} furniture and block entries, {} items and {} spare slots of each",
+                OWN_NAMES.size(), OWN_ITEM_NAMES.size(), SLOTS);
         LOG.info("FormZ ready: {} pack(s), {} error(s)", result.packs().size(), result.errors().size());
     }
 
@@ -88,6 +113,9 @@ public final class FormzContent {
         for (String name : slots.assign(content.keySet(), OWN_NAMES)) {
             LOG.error("No spare slot left for {}; restart the game to load it", name);
             content.remove(name);
+        }
+        for (String name : itemSlots.assign(items(result).keySet(), OWN_ITEM_NAMES)) {
+            LOG.error("No spare item slot left for {}; restart the game to load it", name);
         }
         apply(result, content);
         int unregistered = (int) entries.stream().filter(e -> !e.placeable()).count();
@@ -117,10 +145,34 @@ public final class FormzContent {
         return content;
     }
 
+    private static Map<String, ContentDefinition.Item> items(PackLoader.Result result) {
+        Map<String, ContentDefinition.Item> items = new LinkedHashMap<>();
+        for (PackLoader.Pack pack : result.packs()) {
+            for (ContentDefinition d : pack.content()) {
+                if (d instanceof ContentDefinition.Item i) {
+                    items.put(AssetWriter.registryName(pack.metadata().id(), d.id()), i);
+                }
+            }
+        }
+        return items;
+    }
+
     private static void apply(PackLoader.Result result, Map<String, ContentDefinition> content) throws FormzException {
         Map<String, ContentDefinition> byPath = new LinkedHashMap<>();
         content.forEach((name, d) -> byPath.put(slots.registryPath(name), d));
+        Map<String, String> keys = new LinkedHashMap<>();
+        for (PackLoader.Pack pack : result.packs()) {
+            for (ContentDefinition d : pack.content()) {
+                String name = AssetWriter.registryName(pack.metadata().id(), d.id());
+                SlotAllocator allocator = d instanceof ContentDefinition.Item ? itemSlots : slots;
+                keys.put(allocator.registryPath(name), pack.metadata().id() + ":" + d.id());
+            }
+        }
+        Map<String, ContentDefinition.Item> itemsByPath = new LinkedHashMap<>();
+        items(result).forEach((name, d) -> itemsByPath.put(itemSlots.registryPath(name), d));
+        CUSTOM_ITEMS.forEach((path, item) -> item.update(keys.get(path), itemsByPath.get(path)));
         BLOCKS.forEach((path, block) -> {
+            block.content(keys.get(path), byPath.get(path));
             switch (byPath.get(path)) {
                 case ContentDefinition.Furniture f -> block.update(f.collision(), f.hitbox());
                 case ContentDefinition.Block b -> block.update(b.collision(), b.hitbox());
@@ -128,14 +180,15 @@ public final class FormzContent {
             }
         });
         Path generated = packDirectory.resolveSibling("generated");
-        AssetWriter.write(result.packs(), generated, slots::registryPath, BLOCKS.keySet()).forEach(LOG::warn);
+        AssetWriter.write(result.packs(), generated, slots::registryPath, BLOCKS.keySet(),
+                itemSlots::registryPath, CUSTOM_ITEMS.keySet()).forEach(LOG::warn);
         FormzResources.set(generated);
 
         List<Entry> list = new ArrayList<>();
         for (PackLoader.Pack pack : result.packs()) {
             for (ContentDefinition d : pack.content()) {
                 String name = AssetWriter.registryName(pack.metadata().id(), d.id());
-                Item item = ITEMS.get(slots.registryPath(name));
+                Item item = ITEMS.get((d instanceof ContentDefinition.Item ? itemSlots : slots).registryPath(name));
                 Kind kind = d instanceof ContentDefinition.Furniture ? Kind.FURNITURE
                         : d instanceof ContentDefinition.Block ? Kind.BLOCK : Kind.ITEM;
                 list.add(new Entry(pack.metadata().id(), pack.metadata().name(), d.id(), d.name(),
@@ -155,6 +208,47 @@ public final class FormzContent {
                 .build();
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB,
                 Identifier.fromNamespaceAndPath("formz", "content"), tab);
+    }
+
+    private static void registerItem(String path, ContentDefinition.Item definition) {
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("formz", path));
+        Item.Properties properties = new Item.Properties().setId(key);
+        if (definition != null) {
+            properties.rarity(FormzItem.rarity(definition));
+            if (definition.durability() > 0) properties.durability(definition.durability());
+            else properties.stacksTo(definition.maxStackSize());
+        }
+        FormzItem item = Registry.register(BuiltInRegistries.ITEM, key, new FormzItem(properties));
+        ITEMS.put(path, item);
+        CUSTOM_ITEMS.put(path, item);
+    }
+
+    private static void registerSeat() {
+        ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE,
+                Identifier.fromNamespaceAndPath("formz", "seat"));
+        seatType = Registry.register(BuiltInRegistries.ENTITY_TYPE, key,
+                EntityType.Builder.<FormzSeat>of(FormzSeat::new, MobCategory.MISC)
+                        .sized(0.01f, 0.01f).noSave().noSummon().noLootTable().clientTrackingRange(8).build(key));
+    }
+
+    private static void registerAttacks() {
+        AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> attack(player, hand));
+        AttackBlockCallback.EVENT.register((player, level, hand, pos, direction) -> attack(player, hand));
+        // A seated player who disconnects must not take the seat with them.
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            if (handler.player.getVehicle() instanceof FormzSeat seat) {
+                handler.player.stopRiding();
+                seat.discard();
+            }
+        });
+    }
+
+    private static InteractionResult attack(Player player, InteractionHand hand) {
+        if (player instanceof ServerPlayer server && !server.isSpectator()
+                && server.getItemInHand(hand).getItem() instanceof FormzItem item) {
+            item.attack(server, hand);
+        }
+        return InteractionResult.PASS;
     }
 
     private static void register(String path, ContentDefinition definition) {

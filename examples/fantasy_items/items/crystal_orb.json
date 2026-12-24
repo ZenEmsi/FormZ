@@ -4,5 +4,16 @@
   "model": "models/crystal_orb.json",
   "texture": "textures/crystal_orb.png",
   "max_stack_size": 16,
-  "rarity": "uncommon"
+  "rarity": "uncommon",
+  "cooldown_ticks": 100,
+  "on_use": [
+    {
+      "type": "heal",
+      "amount": 4
+    },
+    {
+      "type": "sound",
+      "sound": "minecraft:entity.experience_orb.pickup"
+    }
+  ]
 }

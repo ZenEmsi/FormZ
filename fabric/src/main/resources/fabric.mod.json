@@ -3,7 +3,7 @@
   "id": "formz",
   "version": "0.1.0",
   "name": "FormZ",
-  "description": "Custom furniture, block and item framework. Early build: furniture and blocks from content packs can be placed.",
+  "description": "Custom furniture, block and item framework. Early build: furniture, blocks and items from content packs, with sitting and Body Lock.",
   "icon": "assets/formz/icon.png",
   "environment": "*",
   "entrypoints": {

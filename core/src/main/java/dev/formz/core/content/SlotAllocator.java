@@ -23,7 +23,15 @@ public final class SlotAllocator {
     private final int capacity;
     private final List<String> slots = new ArrayList<>();
 
+    private final String prefix;
+
     public SlotAllocator(Path file, int capacity) throws FormzException {
+        this(file, capacity, "slot_");
+    }
+
+    /** Blocks and items need different prefixes: a block's item form shares the item registry. */
+    public SlotAllocator(Path file, int capacity, String prefix) throws FormzException {
+        this.prefix = prefix;
         this.file = file;
         this.capacity = capacity;
         if (!Files.exists(file)) return;
@@ -33,8 +41,8 @@ public final class SlotAllocator {
         }
     }
 
-    public static String slotName(int index) {
-        return String.format("slot_%03d", index);
+    public String slotName(int index) {
+        return prefix + String.format("%03d", index);
     }
 
     /** The registry path that shows this content: its spare slot if it has one, else its own name. */

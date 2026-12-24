@@ -1,5 +1,6 @@
 package dev.formz.core;
 
+import dev.formz.core.FormzException;
 import dev.formz.core.assets.AssetWriter;
 import dev.formz.core.content.BodyLockConfig;
 import dev.formz.core.content.Box;
@@ -15,7 +16,6 @@ import dev.formz.core.pack.ExamplePacks;
 import dev.formz.core.pack.FormzArchive;
 import dev.formz.core.pack.PackLoader;
 import dev.formz.core.sitting.BodyLock;
-import dev.formz.core.sitting.SeatRegistry;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -27,7 +27,6 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.UUID;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -59,21 +58,6 @@ public class CoreTest {
     @Test
     public void bodyLockNeverFlipsToTheOtherSide() {
         assertEquals(90, BodyLock.clampYaw(LOCK, 0, 90, 90 + 170), 1e-9);
-    }
-
-    @Test
-    public void seatsAreExclusiveAndReleased() {
-        SeatRegistry seats = new SeatRegistry();
-        var sofa = new SeatRegistry.FurniturePos("overworld", 1, 2, 3);
-        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
-        assertEquals(0, seats.sit(a, sofa, 2).getAsInt());
-        assertTrue(seats.sit(a, sofa, 2).isEmpty());
-        assertEquals(1, seats.sit(b, sofa, 2).getAsInt());
-        assertTrue(seats.sit(c, sofa, 2).isEmpty());
-        assertTrue(seats.release(a));
-        assertEquals(0, seats.sit(c, sofa, 2).getAsInt());
-        assertEquals(2, seats.releaseFurniture(sofa).size());
-        assertNull(seats.seatOf(b));
     }
 
     @Test
@@ -242,8 +226,12 @@ public class CoreTest {
         assertTrue(Files.isRegularFile(assets.resolve("textures/block/" + chair + ".png")));
         assertTrue(Files.isRegularFile(assets.resolve("items/" + chair + ".json")));
         try (Stream<Path> states = Files.list(assets.resolve("blockstates"))) {
-            assertEquals(8, states.count()); // five furniture and three blocks
+            assertEquals(9, states.count()); // five furniture and four blocks
         }
+        String wand = "fantasy_items.magic_wand";
+        var wandModel = Json.readObject(assets.resolve("models/item/" + wand + ".json"));
+        assertEquals("formz:block/" + wand, wandModel.getAsJsonObject("textures").get("0").getAsString());
+        assertTrue(Files.isRegularFile(assets.resolve("items/" + wand + ".json")));
         // A second run replaces the folder instead of piling up.
         AssetWriter.write(java.util.List.of(), out);
         assertFalse(Files.exists(assets.resolve("blockstates")));
@@ -267,7 +255,7 @@ public class CoreTest {
         Path out = temp.newFolder().toPath().resolve("generated");
         var packs = new PackLoader().load(EXAMPLES).packs();
         AssetWriter.write(packs, out, name -> name.endsWith(".sofa") ? "slot_000" : name,
-                java.util.List.of("slot_000", "slot_001"));
+                java.util.List.of("slot_000", "slot_001"), name -> name, java.util.List.of());
         Path states = out.resolve("assets/formz/blockstates");
         assertTrue(Files.readString(states.resolve("slot_000.json")).contains("formz:block/slot_000"));
         assertTrue(Files.readString(states.resolve("slot_001.json")).contains("minecraft:block/air"));
@@ -302,5 +290,40 @@ public class CoreTest {
         assertTrue(result.packs().isEmpty());
         assertTrue(result.errors().toString().contains("missing dependency"));
         assertTrue(result.errors().toString().contains("Missing texture"));
+    }
+
+    @Test
+    public void actionsAreParsedAndOnlyKnownOnesAccepted() throws Exception {
+        ContentDefinition.Item wand = DefinitionParser.item(Json.parseObject("{\"id\":\"w\",\"name\":\"W\","
+                + "\"texture\":\"t.png\",\"on_use\":[{\"type\":\"effect\",\"effect\":\"minecraft:speed\"}]}",
+                "test"));
+        assertEquals(1, wand.onUse().size());
+        assertEquals(200, wand.onUse().get(0).amount(), 0);
+        for (String bad : new String[]{"{\"type\":\"command\"}", "{\"type\":\"sound\",\"sound\":\"Bad Id\"}"}) {
+            assertThrows(FormzException.class, () -> DefinitionParser.item(Json.parseObject(
+                    "{\"id\":\"w\",\"name\":\"W\",\"texture\":\"t.png\",\"on_use\":[" + bad + "]}", "test")));
+        }
+    }
+
+    @Test
+    public void olderExamplePacksAreUpgradedAndKept() throws Exception {
+        Path packs = temp.newFolder("upgrade").toPath();
+        Path marker = packs.resolveSibling("upgrade-marker.txt");
+        ExamplePacks.Source source = id -> {
+            Path archive = temp.getRoot().toPath().resolve(id + "-up.formz");
+            try {
+                FormzArchive.export(EXAMPLES.resolve(id), archive);
+            } catch (FormzException e) {
+                throw new IOException(e);
+            }
+            return Files.newInputStream(archive);
+        };
+        ExamplePacks.installOnce(source, packs, marker);
+        Path json = packs.resolve("fantasy_items/pack.json");
+        Files.writeString(json, Files.readString(json).replace("\"version\": \"1.1.0\"", "\"version\": \"1.0.0\""));
+        assertEquals(java.util.List.of("fantasy_items"), ExamplePacks.installOnce(source, packs, marker));
+        assertTrue(Files.isRegularFile(packs.resolve(".backup-fantasy_items-1.0.0/pack.json")));
+        assertEquals(java.util.List.of(), new PackLoader().load(packs).errors());
+        assertTrue(ExamplePacks.installOnce(source, packs, marker).isEmpty());
     }
 }

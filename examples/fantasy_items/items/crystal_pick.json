@@ -4,5 +4,11 @@
   "model": "models/crystal_pick.json",
   "texture": "textures/crystal_pick.png",
   "max_stack_size": 1,
-  "durability": 500
+  "durability": 500,
+  "on_attack": [
+    {
+      "type": "sound",
+      "sound": "minecraft:block.amethyst_block.hit"
+    }
+  ]
 }

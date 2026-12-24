@@ -21,21 +21,29 @@ public sealed interface ContentDefinition {
 
     record Furniture(String id, String name, String description, String model, String texture,
                      HeightMode height, List<Box> collision, Box hitbox, SittingConfig sitting,
-                     BodyLockConfig bodyLock) implements ContentDefinition {
+                     BodyLockConfig bodyLock, String sound, List<Action> onUse) implements ContentDefinition {
         public Furniture {
             collision = List.copyOf(collision);
+            onUse = List.copyOf(onUse);
         }
     }
 
     record Block(String id, String name, String description, String model, String texture,
                  HeightMode height, List<Box> collision, Box hitbox,
-                 double hardness, double resistance) implements ContentDefinition {
+                 double hardness, double resistance, String sound, List<Action> onUse)
+            implements ContentDefinition {
         public Block {
             collision = List.copyOf(collision);
+            onUse = List.copyOf(onUse);
         }
     }
 
     record Item(String id, String name, String description, String model, String texture,
-                int maxStackSize, int durability, String rarity, int cooldownTicks)
-            implements ContentDefinition {}
+                int maxStackSize, int durability, String rarity, int cooldownTicks,
+                List<Action> onUse, List<Action> onAttack) implements ContentDefinition {
+        public Item {
+            onUse = List.copyOf(onUse);
+            onAttack = List.copyOf(onAttack);
+        }
+    }
 }

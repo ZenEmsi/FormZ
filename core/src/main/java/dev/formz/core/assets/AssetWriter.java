@@ -25,7 +25,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
- * Turns furniture and block definitions into the files Minecraft renders from. The output folder is
+ * Turns content definitions into the files Minecraft renders from. The output folder is
  * owned by FormZ and rebuilt on every call.
  */
 public final class AssetWriter {
@@ -40,35 +40,41 @@ public final class AssetWriter {
 
     /** Returns warnings. */
     public static List<String> write(List<PackLoader.Pack> packs, Path output) throws FormzException {
-        return write(packs, output, name -> name, List.of());
+        return write(packs, output, name -> name, List.of(), name -> name, List.of());
     }
 
     /**
-     * @param registryPath maps {@code packId.contentId} to the registered block that shows it
-     * @param registered   every registered block path; those without content get invisible assets
+     * @param blockPath maps {@code packId.contentId} to the registered block that shows it
+     * @param blocks    every registered block path; those without content get invisible assets
+     * @param itemPath  the same mapping for items that are not blocks
+     * @param items     every registered path of such items
      */
-    public static List<String> write(List<PackLoader.Pack> packs, Path output, UnaryOperator<String> registryPath,
-                                     Collection<String> registered) throws FormzException {
+    public static List<String> write(List<PackLoader.Pack> packs, Path output, UnaryOperator<String> blockPath,
+                                     Collection<String> blocks, UnaryOperator<String> itemPath,
+                                     Collection<String> items) throws FormzException {
         List<String> warnings = new ArrayList<>();
         try {
             delete(output);
             Path assets = Files.createDirectories(output.resolve("assets/formz"));
             JsonObject language = new JsonObject();
-            Set<String> empty = new LinkedHashSet<>(registered);
+            Set<String> empty = new LinkedHashSet<>(blocks);
+            Set<String> emptyItems = new LinkedHashSet<>(items);
             for (PackLoader.Pack pack : packs) {
                 for (ContentDefinition d : pack.content()) {
-                    if (d instanceof ContentDefinition.Item) continue;
-                    String name = registryPath.apply(registryName(pack.metadata().id(), d.id()));
+                    if (d instanceof ContentDefinition.Item i) {
+                        String name = itemPath.apply(registryName(pack.metadata().id(), d.id()));
+                        emptyItems.remove(name);
+                        item(pack.root(), i, assets, name, warnings);
+                        language.addProperty("item.formz." + name, d.name());
+                        continue;
+                    }
+                    String name = blockPath.apply(registryName(pack.metadata().id(), d.id()));
                     empty.remove(name);
-                    texture(pack.root(), d, assets.resolve("textures/block/" + name + ".png"));
-                    put(assets.resolve("models/block/" + name + ".json"), model(pack.root(), d, name, warnings));
+                    texture(pack.root(), d.texture(), assets.resolve("textures/block/" + name + ".png"));
+                    put(assets.resolve("models/block/" + name + ".json"),
+                            model(pack.root(), d, "formz:block/" + name, name, warnings));
                     put(assets.resolve("blockstates/" + name + ".json"), blockstate("formz:block/" + name));
-                    JsonObject item = new JsonObject();
-                    JsonObject reference = new JsonObject();
-                    reference.addProperty("type", "minecraft:model");
-                    reference.addProperty("model", "formz:block/" + name);
-                    item.add("model", reference);
-                    put(assets.resolve("items/" + name + ".json"), item);
+                    put(assets.resolve("items/" + name + ".json"), itemDefinition("formz:block/" + name));
                     language.addProperty("block.formz." + name, d.name());
                 }
             }
@@ -81,6 +87,14 @@ public final class AssetWriter {
                 put(assets.resolve("items/" + name + ".json"), item);
                 language.addProperty("block.formz." + name, "Empty FormZ slot");
             }
+            for (String name : emptyItems) {
+                JsonObject nothing = new JsonObject();
+                nothing.addProperty("type", "minecraft:empty");
+                JsonObject item = new JsonObject();
+                item.add("model", nothing);
+                put(assets.resolve("items/" + name + ".json"), item);
+                language.addProperty("item.formz." + name, "Empty FormZ item slot");
+            }
             put(assets.resolve("lang/en_us.json"), language);
             return warnings;
         } catch (IOException e) {
@@ -88,16 +102,47 @@ public final class AssetWriter {
         }
     }
 
-    private static void texture(Path root, ContentDefinition d, Path target) throws FormzException, IOException {
-        BufferedImage image = ImageIO.read(SafePaths.resolve(root, d.texture()).toFile());
-        if (image == null) throw new FormzException("Cannot decode texture " + d.texture());
+    /** A model item renders like a block model; a texture-only item is the usual flat sprite. */
+    private static void item(Path root, ContentDefinition.Item d, Path assets, String name, List<String> warnings)
+            throws FormzException, IOException {
+        boolean solid = d.model() != null;
+        String texture = "formz:" + (solid ? "block/" : "item/") + name;
+        // Without a texture of its own, a model item shows Minecraft's plain planks.
+        if (d.texture() != null) {
+            texture(root, d.texture(), assets.resolve("textures/" + (solid ? "block/" : "item/") + name + ".png"));
+        } else texture = "minecraft:block/oak_planks";
+        JsonObject model;
+        if (solid) {
+            model = model(root, d, texture, name, warnings);
+        } else {
+            model = new JsonObject();
+            model.addProperty("parent", "minecraft:item/generated");
+            JsonObject textures = new JsonObject();
+            textures.addProperty("layer0", texture);
+            model.add("textures", textures);
+        }
+        put(assets.resolve("models/item/" + name + ".json"), model);
+        put(assets.resolve("items/" + name + ".json"), itemDefinition("formz:item/" + name));
+    }
+
+    private static JsonObject itemDefinition(String model) {
+        JsonObject reference = new JsonObject();
+        reference.addProperty("type", "minecraft:model");
+        reference.addProperty("model", model);
+        JsonObject item = new JsonObject();
+        item.add("model", reference);
+        return item;
+    }
+
+    private static void texture(Path root, String source, Path target) throws FormzException, IOException {
+        BufferedImage image = ImageIO.read(SafePaths.resolve(root, source).toFile());
+        if (image == null) throw new FormzException("Cannot decode texture " + source);
         Files.createDirectories(target.getParent());
         ImageIO.write(image, "png", target.toFile());
     }
 
-    private static JsonObject model(Path root, ContentDefinition d, String name, List<String> warnings)
-            throws FormzException {
-        String texture = "formz:block/" + name;
+    private static JsonObject model(Path root, ContentDefinition d, String texture, String name,
+                                    List<String> warnings) throws FormzException {
         JsonObject textures = new JsonObject();
         textures.addProperty("particle", texture);
         JsonObject out = new JsonObject();

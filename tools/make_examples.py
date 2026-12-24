@@ -36,9 +36,9 @@ def legs(top, inset=2, size=2):
     return [[x, 0, z, x + size, top, z + size] for x in (lo, hi) for z in (lo, hi)]
 
 
-def pack(pid, name, description):
+def pack(pid, name, description, version="1.1.0"):
     write(OUT / pid / "pack.json", {"id": pid, "name": name, "author": "FormZ", "description": description,
-                                    "version": "1.0.0", "minecraft": "26.3", "formz": "0.1.0",
+                                    "version": version, "minecraft": "26.3", "formz": "0.1.0",
                                     "dependencies": []})
 
 
@@ -73,11 +73,17 @@ entry("modern_furniture", F, "cabinet", "Cabinet",
 pack("fantasy_items", "Fantasy Items", "Wand, tool and ornament")
 entry("fantasy_items", "items", "magic_wand", "Magic Wand",
       [[7, 0, 7, 9, 12, 9], [6, 12, 6, 10, 16, 10]], (150, 90, 200), max_stack_size=1, rarity="rare",
-      cooldown_ticks=40)
+      cooldown_ticks=40, on_use=[
+          {"type": "message", "text": "The wand hums. You feel light on your feet."},
+          {"type": "sound", "sound": "minecraft:block.amethyst_block.chime", "pitch": 1.4},
+          {"type": "effect", "effect": "minecraft:speed", "duration_ticks": 200, "amplifier": 1}])
 entry("fantasy_items", "items", "crystal_pick", "Crystal Pick",
-      [[7, 0, 7, 9, 13, 9], [1, 13, 7, 15, 15, 9]], (90, 200, 210), max_stack_size=1, durability=500)
+      [[7, 0, 7, 9, 13, 9], [1, 13, 7, 15, 15, 9]], (90, 200, 210), max_stack_size=1, durability=500,
+      on_attack=[{"type": "sound", "sound": "minecraft:block.amethyst_block.hit"}])
 entry("fantasy_items", "items", "crystal_orb", "Crystal Orb",
-      [[4, 0, 4, 12, 2, 12], [5, 2, 5, 11, 8, 11]], (200, 220, 250), max_stack_size=16, rarity="uncommon")
+      [[4, 0, 4, 12, 2, 12], [5, 2, 5, 11, 8, 11]], (200, 220, 250), max_stack_size=16, rarity="uncommon",
+      cooldown_ticks=100, on_use=[{"type": "heal", "amount": 4},
+                                  {"type": "sound", "sound": "minecraft:entity.experience_orb.pickup"}])
 
 pack("decoration_blocks", "Decoration Blocks", "Full, half-height and shaped blocks")
 entry("decoration_blocks", "blocks", "carved_stone", "Carved Stone",
@@ -87,3 +93,7 @@ entry("decoration_blocks", "blocks", "half_plinth", "Half Plinth",
 entry("decoration_blocks", "blocks", "lantern_post", "Lantern Post",
       [[6, 0, 6, 10, 10, 10], [4, 10, 4, 12, 16, 12]], (220, 180, 80),
       collision=[[0.375, 0, 0.375, 0.625, 0.625, 0.625], [0.25, 0.625, 0.25, 0.75, 1, 0.75]])
+entry("decoration_blocks", "blocks", "chime_block", "Chime Block",
+      [[1, 0, 1, 15, 14, 15], [5, 14, 5, 11, 16, 11]], (120, 90, 170), sound="amethyst", on_use=[
+          {"type": "message", "text": "The block chimes."},
+          {"type": "sound", "sound": "minecraft:block.note_block.bell"}])

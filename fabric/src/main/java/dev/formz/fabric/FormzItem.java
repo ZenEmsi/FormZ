@@ -1,0 +1,103 @@
+package dev.formz.fabric;
+
+import dev.formz.core.content.ContentDefinition;
+import dev.formz.fabric.api.FormzApi;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.Level;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+/** A custom item. Its definition can be replaced while the game runs. */
+public final class FormzItem extends Item {
+    private record Content(String key, ContentDefinition.Item definition) {}
+
+    private volatile Content content;
+
+    FormzItem(Properties properties) {
+        super(properties);
+    }
+
+    void update(String key, ContentDefinition.Item definition) {
+        content = definition == null ? null : new Content(key, definition);
+    }
+
+    @Override
+    public InteractionResult use(Level level, Player player, InteractionHand hand) {
+        Content c = content;
+        if (c == null) return InteractionResult.PASS;
+        ItemStack stack = player.getItemInHand(hand);
+        if (c.definition().onUse().isEmpty() && !FormzApi.hasCallbacks(FormzApi.Trigger.USE, c.key())) {
+            return InteractionResult.PASS;
+        }
+        if (player.getCooldowns().isOnCooldown(stack)) return InteractionResult.FAIL;
+        if (player instanceof ServerPlayer server) {
+            FormzActions.run(FormzApi.Trigger.USE, server, c.key(), c.definition().onUse());
+            finish(c, server, stack, hand);
+        }
+        return InteractionResult.SUCCESS;
+    }
+
+    /** Left click on an entity or block, from the server's attack events. */
+    void attack(ServerPlayer player, InteractionHand hand) {
+        Content c = content;
+        ItemStack stack = player.getItemInHand(hand);
+        if (c == null || player.getCooldowns().isOnCooldown(stack)) return;
+        if (c.definition().onAttack().isEmpty() && !FormzApi.hasCallbacks(FormzApi.Trigger.ATTACK, c.key())) return;
+        FormzActions.run(FormzApi.Trigger.ATTACK, player, c.key(), c.definition().onAttack());
+        finish(c, player, stack, hand);
+    }
+
+    private static void finish(Content c, ServerPlayer player, ItemStack stack, InteractionHand hand) {
+        if (c.definition().cooldownTicks() > 0) {
+            player.getCooldowns().addCooldown(stack, c.definition().cooldownTicks());
+        }
+        if (c.definition().durability() > 0 && !player.hasInfiniteMaterials()) stack.hurtAndBreak(1, player, hand);
+    }
+
+    /**
+     * Items added while the game runs share spare registry entries with default properties, so each
+     * stack is brought in line with its definition here. This also applies edits made by a reload.
+     */
+    @Override
+    public void inventoryTick(ItemStack stack, ServerLevel level, Entity owner, EquipmentSlot slot) {
+        Content c = content;
+        if (c == null) return;
+        ContentDefinition.Item d = c.definition();
+        int max = d.durability() > 0 ? 1 : d.maxStackSize();
+        // A stack larger than its limit cannot be saved, so trim it first.
+        if (stack.getCount() > max) stack.setCount(max);
+        if (stack.getMaxStackSize() != max) stack.set(DataComponents.MAX_STACK_SIZE, max);
+        if (d.durability() > 0) {
+            if (!Objects.equals(stack.get(DataComponents.MAX_DAMAGE), d.durability())) {
+                stack.set(DataComponents.MAX_DAMAGE, d.durability());
+                if (!stack.has(DataComponents.DAMAGE)) stack.set(DataComponents.DAMAGE, 0);
+            }
+        } else if (stack.has(DataComponents.MAX_DAMAGE)) {
+            stack.remove(DataComponents.MAX_DAMAGE);
+            stack.remove(DataComponents.DAMAGE);
+        }
+        Rarity rarity = rarity(d);
+        if (stack.get(DataComponents.RARITY) != rarity) stack.set(DataComponents.RARITY, rarity);
+        ItemLore lore = new ItemLore(d.description().isEmpty() ? List.of()
+                : List.of(Component.literal(d.description())));
+        if (!lore.equals(stack.get(DataComponents.LORE))) stack.set(DataComponents.LORE, lore);
+    }
+
+    static Rarity rarity(ContentDefinition.Item definition) {
+        return Rarity.valueOf(definition.rarity().toUpperCase(Locale.ROOT));
+    }
+}

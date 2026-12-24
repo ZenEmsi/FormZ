@@ -1,10 +1,13 @@
 package dev.formz.fabric.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.formz.fabric.FormzContent;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.renderer.entity.EntityRenderers;
+import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.resources.Identifier;
 
 /** Registers the key that opens the FormZ menu (K unless the player changes it). */
@@ -17,6 +20,8 @@ public final class FormzClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // The seat itself is never drawn.
+        EntityRenderers.register(FormzContent.seatType(), NoopRenderer::new);
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("formz", "main"));
         openMenu = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.formz.open_menu", InputConstants.KEY_K, category));

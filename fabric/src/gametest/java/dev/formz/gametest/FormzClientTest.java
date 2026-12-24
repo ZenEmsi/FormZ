@@ -1,19 +1,27 @@
 package dev.formz.gametest;
 
 import dev.formz.fabric.FormzContent;
+import dev.formz.fabric.FormzSeat;
+import dev.formz.fabric.api.FormzApi;
 import dev.formz.fabric.client.FormzClient;
 import dev.formz.fabric.client.FormzScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 @SuppressWarnings("UnstableApiUsage")
@@ -56,7 +64,114 @@ public class FormzClientTest implements FabricClientGameTest {
             world.getServer().runCommand("setblock 1 -60 3 formz:modern_furniture.wooden_chair[facing=north]");
             context.waitTicks(60);
             context.takeScreenshot("3_world");
+
+            gameplay(context, world);
         }
+    }
+
+    /** Plays the new features with real key presses: items, an interactive block, sitting and Body Lock. */
+    private static void gameplay(ClientGameTestContext context, TestSingleplayerContext world) {
+        AtomicInteger used = new AtomicInteger();
+        FormzApi.onUse("fantasy_items:magic_wand", (player, key) -> used.incrementAndGet());
+        FormzApi.onUse("decoration_blocks:chime_block", (player, key) -> used.incrementAndGet());
+        world.getServer().runCommand("gamemode survival @a");
+        world.getServer().runCommand("clear @a");
+        context.runOnClient(client -> client.player.getInventory().setSelectedSlot(0));
+
+        // Item: held in the main hand and used into the air.
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 0 -60");
+        world.getServer().runCommand("item replace entity @a weapon.mainhand with formz:fantasy_items.magic_wand");
+        context.waitTicks(20);
+        context.takeScreenshot("4_wand");
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(10);
+        require(used.get() == 1, "using the wand did not reach the API callback: " + used.get());
+        require(onServer(world, p -> p.hasEffect(MobEffects.SPEED)), "the wand gave no effect");
+        require(onServer(world, p -> p.getCooldowns().isOnCooldown(p.getMainHandItem())), "the wand has no cooldown");
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(10);
+        require(used.get() == 1, "the wand was usable during its cooldown");
+        require(onServer(world, p -> p.getMainHandItem().getMaxStackSize() == 1), "the wand stacks");
+
+        world.getServer().runCommand("item replace entity @a weapon.mainhand with formz:fantasy_items.crystal_pick");
+        context.waitTicks(10);
+        require(onServer(world, p -> p.getMainHandItem().getMaxDamage() == 500), "the pick has no durability");
+
+        // Interactive block, two blocks ahead at eye height.
+        world.getServer().runCommand("clear @a");
+        world.getServer().runCommand("setblock 0 -59 2 formz:decoration_blocks.chime_block");
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 0 0");
+        context.waitTicks(20);
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(10);
+        require(used.get() == 2, "right clicking the chime block did nothing");
+        world.getServer().runCommand("setblock 0 -59 2 air");
+
+        // Sitting: the chair faces the player, who looks down at it and right clicks.
+        world.getServer().runCommand("setblock 0 -60 2 formz:modern_furniture.wooden_chair[facing=north]");
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 0 45");
+        context.waitTicks(20);
+        sit(context, world);
+        context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+        context.waitTicks(20);
+        context.takeScreenshot("5_sitting");
+
+        // The chair faces north, so the body faces yaw 180 and the camera stops 90 degrees each side.
+        turn(context, 1000, 1000);
+        require(Math.abs(yawOffset(context) - 90) < 0.5, "right limit: " + yawOffset(context));
+        require(Math.abs(context.computeOnClient(c -> c.player.getXRot()) - 45) < 0.5, "pitch limit");
+        context.takeScreenshot("6_look_right");
+        turn(context, -1000, -1000);
+        turn(context, -1000, 0);
+        require(Math.abs(yawOffset(context) + 90) < 0.5, "left limit: " + yawOffset(context));
+        require(onServer(world, p -> Math.abs(Mth.wrapDegrees(p.getYRot() - 180)) <= 90.5
+                && Math.abs(Mth.wrapDegrees(p.yBodyRot - 180)) < 0.5), "the server does not agree with Body Lock");
+
+        // Stand up with the sneak key.
+        context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
+        context.getInput().holdKey(options -> options.keyShift);
+        context.waitTicks(10);
+        context.getInput().releaseKey(options -> options.keyShift);
+        context.waitTicks(10);
+        require(!onServer(world, p -> p.isPassenger()), "sneaking did not stand the player up");
+        require(seats(world) == 0, "the empty seat was left behind");
+
+        // Breaking the furniture stands the player up too.
+        world.getServer().runCommand("tp @a 0.5 -60 0.5 0 45");
+        context.waitTicks(20);
+        sit(context, world);
+        world.getServer().runCommand("setblock 0 -60 2 air");
+        context.waitTicks(10);
+        require(!onServer(world, p -> p.isPassenger()), "the player stayed on broken furniture");
+        require(seats(world) == 0, "the seat of broken furniture was left behind");
+    }
+
+    private static void sit(ClientGameTestContext context, TestSingleplayerContext world) {
+        context.getInput().pressKey(options -> options.keyUse);
+        context.waitTicks(15);
+        require(onServer(world, p -> p.getVehicle() instanceof FormzSeat), "right clicking the chair did not seat");
+        require(context.computeOnClient(c -> c.player.getVehicle() instanceof FormzSeat), "the client is not seated");
+    }
+
+    private static void turn(ClientGameTestContext context, double yaw, double pitch) {
+        context.runOnClient(client -> client.player.turn(yaw, pitch));
+        context.waitTicks(10);
+    }
+
+    private static double yawOffset(ClientGameTestContext context) {
+        return context.computeOnClient(c -> Mth.wrapDegrees(c.player.getYRot() - 180f));
+    }
+
+    private static int seats(TestSingleplayerContext world) {
+        return world.getServer().computeOnServer(server -> {
+            int[] count = {0};
+            server.overworld().getAllEntities().forEach(e -> { if (e instanceof FormzSeat) count[0]++; });
+            return count[0];
+        });
+    }
+
+    private static boolean onServer(TestSingleplayerContext world, Predicate<ServerPlayer> test) {
+        return world.getServer().computeOnServer(server -> test.test(server.getPlayerList().getPlayers().get(0)));
     }
 
     private static void click(ClientGameTestContext context, int cell) {

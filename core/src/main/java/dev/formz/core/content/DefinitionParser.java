@@ -14,6 +14,9 @@ import java.util.regex.Pattern;
 /** Turns content JSON into validated definitions. */
 public final class DefinitionParser {
     private static final Pattern ID = Pattern.compile("[a-z0-9_]{1,64}");
+    public static final Set<String> SOUNDS = Set.of("wood", "stone", "metal", "wool", "glass", "sand",
+            "gravel", "grass", "amethyst");
+    private static final Pattern RESOURCE = Pattern.compile("([a-z0-9_.-]+:)?[a-z0-9_./-]+");
     private static final Set<String> RARITIES = Set.of("common", "uncommon", "rare", "epic");
 
     private DefinitionParser() {}
@@ -30,7 +33,8 @@ public final class DefinitionParser {
         SittingConfig sitting = sitting(Json.object(o, "sitting"));
         return new ContentDefinition.Furniture(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), Json.string(o, "model"), Json.string(o, "texture"),
-                height, collision(o, height), hitbox(o, height), sitting, bodyLock(o, sitting.enabled()));
+                height, collision(o, height), hitbox(o, height), sitting, bodyLock(o, sitting.enabled()),
+                sound(o, "wood"), actions(o, "on_use"));
     }
 
     public static ContentDefinition.Block block(JsonObject o) throws FormzException {
@@ -38,7 +42,7 @@ public final class DefinitionParser {
         return new ContentDefinition.Block(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), Json.string(o, "model"), Json.string(o, "texture"),
                 height, collision(o, height), hitbox(o, height),
-                Json.number(o, "hardness", 1.5, -1, 1000), Json.number(o, "resistance", 6, 0, 3_600_000));
+                Json.number(o, "hardness", 1.5, -1, 1000), Json.number(o, "resistance", 6, 0, 3_600_000), sound(o, "stone"), actions(o, "on_use"));
     }
 
     public static ContentDefinition.Item item(JsonObject o) throws FormzException {
@@ -54,7 +58,49 @@ public final class DefinitionParser {
         }
         return new ContentDefinition.Item(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), model, texture, stack, durability, rarity,
-                Json.integer(o, "cooldown_ticks", 0, 0, 72_000));
+                Json.integer(o, "cooldown_ticks", 0, 0, 72_000), actions(o, "on_use"), actions(o, "on_attack"));
+    }
+
+    private static String sound(JsonObject o, String fallback) throws FormzException {
+        String value = Json.string(o, "sound", fallback);
+        if (!SOUNDS.contains(value)) throw new FormzException("Unknown block sound: " + value);
+        return value;
+    }
+
+    private static List<Action> actions(JsonObject o, String key) throws FormzException {
+        JsonArray array = Json.array(o, key);
+        if (array.size() > 16) throw new FormzException("At most 16 actions are allowed in " + key);
+        List<Action> actions = new ArrayList<>();
+        for (JsonElement element : array) {
+            if (!element.isJsonObject()) throw new FormzException("Each action must be an object");
+            actions.add(action(element.getAsJsonObject()));
+        }
+        return actions;
+    }
+
+    private static Action action(JsonObject o) throws FormzException {
+        String type = Json.string(o, "type");
+        return switch (type) {
+            case "message" -> {
+                String text = Json.string(o, "text");
+                if (text.length() > 256) throw new FormzException("A message is at most 256 characters");
+                yield new Action(Action.Type.MESSAGE, text, 0, 0);
+            }
+            case "sound" -> new Action(Action.Type.SOUND, resource(o, "sound"),
+                    Json.number(o, "volume", 1, 0, 4), Json.number(o, "pitch", 1, 0.5, 2));
+            case "effect" -> new Action(Action.Type.EFFECT, resource(o, "effect"),
+                    Json.integer(o, "duration_ticks", 200, 1, 72_000), Json.integer(o, "amplifier", 0, 0, 9));
+            case "heal" -> new Action(Action.Type.HEAL, "", Json.number(o, "amount", 2, 0, 100), 0);
+            default -> throw new FormzException("Unknown action type: " + type);
+        };
+    }
+
+    private static String resource(JsonObject o, String key) throws FormzException {
+        String value = Json.string(o, key);
+        if (value.length() > 128 || !RESOURCE.matcher(value).matches()) {
+            throw new FormzException("Invalid " + key + " ID: " + value);
+        }
+        return value;
     }
 
     private static HeightMode height(JsonObject o) throws FormzException {

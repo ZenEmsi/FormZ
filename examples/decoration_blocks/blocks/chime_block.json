@@ -1,0 +1,17 @@
+{
+  "id": "chime_block",
+  "name": "Chime Block",
+  "model": "models/chime_block.json",
+  "texture": "textures/chime_block.png",
+  "sound": "amethyst",
+  "on_use": [
+    {
+      "type": "message",
+      "text": "The block chimes."
+    },
+    {
+      "type": "sound",
+      "sound": "minecraft:block.note_block.bell"
+    }
+  ]
+}
