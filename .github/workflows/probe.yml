@@ -19,27 +19,36 @@ jobs:
           M=net.minecraft
           F=net.fabricmc.fabric.api
           p() { echo "=== $1"; javap -protected -cp "$CP" "$1" | grep -vE 'lambda\$' | grep -E "${2:-.}" || true; }
-          p $M.client.gui.screens.Screen 'Screen\(|init\(|extract|mouseClicked|mouseScrolled|keyPressed|onClose|isPauseScreen|addRenderableWidget|font|width|height|minecraft'
-          p $M.client.gui.GuiGraphicsExtractor ' fill\(|outline|item\(|fakeItem|itemDecorations|text\(|centeredText|setTooltip|Tooltip'
-          p $M.client.gui.components.Button 'builder|bounds'
-          p "$M.client.gui.components.Button\$Builder"
-          p $M.client.KeyMapping 'KeyMapping\(|consumeClick|matches'
-          p "$M.client.KeyMapping\$Category"
-          p $M.client.Minecraft 'setScreen|reloadResourcePacks| gui;| player;| gameMode;| font;| level;|getSingleplayerServer|hasSingleplayerServer|getInstance|execute'
-          p $M.client.gui.Gui 'setScreen| screen\('
-          p $M.client.multiplayer.MultiPlayerGameMode 'CreativeMode'
-          p $M.world.entity.player.Inventory 'getItem\(|setItem\(|getSelectedSlot'
-          p $M.world.entity.player.Player 'hasInfiniteMaterials|getInventory|sendOverlayMessage|sendSystemMessage|displayClientMessage'
-          p $M.client.input.MouseButtonEvent
-          p "$M.world.level.block.state.BlockBehaviour\$Properties" 'dynamicShape'
-          p $M.util.Util 'getPlatform'
-          p "$M.util.Util\$OS" 'openPath|openFile'
-          echo "=== keys"; javap -constants -cp "$CP" com.mojang.blaze3d.platform.InputConstants | grep -E 'KEY_K |KEY_ESCAPE '
-          for j in $(echo "$CP" | tr ':' '\n' | grep -E 'key-mapping|lifecycle|client-gametest'); do unzip -l "$j" | grep -oE 'net/fabricmc/fabric/api/.*\.class'; done | grep -E 'KeyMappingHelper|ClientTickEvents|gametest' 
-          p $F.client.keymapping.v1.KeyMappingHelper
-          p $F.client.event.lifecycle.v1.ClientTickEvents
-          p $F.client.gametest.v1.FabricClientGameTest
-          p $F.client.gametest.v1.context.ClientGameTestContext
-          p $F.client.gametest.v1.context.TestSingleplayerContext
-          p $F.client.gametest.v1.world.TestWorldBuilder
-          p $F.client.gametest.v1.context.TestServerContext
+          p $M.world.entity.Entity ' turn\(|onPassengerTurned|positionRider|getPassengerAttachmentPoint|getDismountLocationForPassenger|defineSynchedData|readAdditionalSaveData|addAdditionalSaveData|hurtServer| tick\(|startRiding|stopRiding|ejectPassengers|discard|getPassengers|getFirstPassenger|setYRot|setXRot|getYRot|setYHeadRot|setYBodyRot| yRotO| xRotO|getEntityData|level\(\)|blockPosition|setPos\(|canAddPassenger|couldAcceptPassenger|Entity\('
+          p $M.world.entity.LivingEntity 'yBodyRot|yHeadRot|getDismountLocation|addEffect|heal\('
+          p "$M.world.entity.EntityType\$Builder"
+          p $M.network.syncher.SynchedEntityData 'define|get\(|set\('
+          p "$M.network.syncher.SynchedEntityData\$Builder"
+          p $M.network.syncher.EntityDataSerializers ' FLOAT| BOOLEAN| INT;'
+          p $M.client.renderer.entity.EntityRenderers 'register'
+          p $M.client.renderer.entity.NoopRenderer
+          p $M.world.item.Item ' use\(|useOn|inventoryTick|hurtEnemy|appendHoverText|getName|interactLivingEntity|onCraftedBy'
+          p "$M.world.item.Item\$Properties"
+          p $M.world.item.ItemCooldowns 'addCooldown|isOnCooldown'
+          p $M.world.item.Rarity
+          p $M.world.item.component.ItemLore 'ItemLore\('
+          p $M.core.component.DataComponents ' MAX_STACK_SIZE| MAX_DAMAGE| DAMAGE;| RARITY| LORE| UNBREAKABLE'
+          p $M.world.item.ItemStack ' set\(|hurtAndBreak|getComponents| has\(| get\('
+          p $M.world.InteractionResult
+          p $M.world.level.block.state.BlockBehaviour 'useWithoutItem|useItemOn|getSoundType|affectNeighborsAfterRemoval|onRemove| tick\('
+          p $M.world.level.block.SoundType ' WOOD| STONE| METAL| WOOL| GLASS| SAND| GRAVEL| GRASS| AMETHYST'
+          p $M.world.level.Level 'playSound|getEntitiesOfClass|addFreshEntity|getBlockState|isClientSide|dimension\('
+          p $M.world.level.EntityGetter 'getEntitiesOfClass'
+          p $M.core.Registry 'getOptional| get\(|getValue'
+          p $M.core.registries.BuiltInRegistries 'SOUND_EVENT|MOB_EFFECT|ENTITY_TYPE'
+          p $M.world.effect.MobEffectInstance 'MobEffectInstance\('
+          p $M.resources.Identifier 'tryParse|parse'
+          p $M.resources.ResourceKey 'identifier|location| create'
+          p $M.world.entity.player.Player 'getCooldowns|sendOverlayMessage|sendSystemMessage|isSecondaryUseActive|isShiftKeyDown|isPassenger|isSpectator'
+          p $M.client.player.LocalPlayer 'isPassenger|rideTick|startRiding'
+          p $M.server.level.ServerPlayer 'startRiding|stopRiding|disconnect|connection'
+          for j in $(echo "$CP" | tr ':' '\n' | grep -E 'events-interaction|lifecycle|networking|rendering'); do unzip -l "$j" | grep -oE 'net/fabricmc/fabric/api/.*\.class'; done | grep -E 'EntityRender|AttackEntityCallback|AttackBlockCallback|UseBlockCallback|ServerPlayConnectionEvents|ServerTickEvents'
+          p $F.event.player.AttackEntityCallback
+          p $F.event.player.AttackBlockCallback
+          p $F.networking.v1.ServerPlayConnectionEvents
+          echo "=== useOn"; javap -c -cp "$CP" $M.world.entity.Entity | grep -A40 'public void turn(double, double);' | head -45
