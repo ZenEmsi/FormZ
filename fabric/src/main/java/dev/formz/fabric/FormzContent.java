@@ -31,35 +31,39 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Owns FormZ's blocks. Registry entries are created once at startup; the data behind them (name,
- * model, texture, shapes) can be reloaded at any time.
+ * Owns FormZ's Minecraft registrations and exposes a reloadable, registry-independent content view
+ * for the dedicated FormZ menu.
  */
 public final class FormzContent {
-    /** Spare blocks for content added while the game is running. */
     private static final int SLOTS = 128;
     private static final Logger LOG = LoggerFactory.getLogger("FormZ");
 
-    /** One placeable thing that currently exists. */
-    public record Entry(String packId, String packName, Item item) {}
+    public enum Kind { FURNITURE, BLOCK, ITEM }
 
-    public record Report(int packs, int entries, int errors) {}
+    /** A menu entry. {@code item} is null when content is discoverable but has no live MC registry item. */
+    public record Entry(String packId, String packName, String id, String name, String description,
+                        Kind kind, ContentDefinition definition, Item item) {
+        public String key() { return packId + ":" + id; }
+        public boolean placeable() { return item != null; }
+    }
+
+    public record Report(int packs, int entries, int errors, int warnings, int unregistered) {}
 
     private static final Map<String, FormzBlock> BLOCKS = new LinkedHashMap<>();
     private static final Map<String, Item> ITEMS = new LinkedHashMap<>();
     private static final java.util.Set<String> OWN_NAMES = new java.util.HashSet<>();
     private static volatile List<Entry> entries = List.of();
+    private static volatile List<String> loadErrors = List.of();
+    private static volatile List<String> loadWarnings = List.of();
     private static SlotAllocator slots;
     private static Path packDirectory;
 
     private FormzContent() {}
 
-    public static List<Entry> entries() {
-        return entries;
-    }
-
-    public static Path packDirectory() {
-        return packDirectory;
-    }
+    public static List<Entry> entries() { return entries; }
+    public static List<String> loadErrors() { return loadErrors; }
+    public static List<String> loadWarnings() { return loadWarnings; }
+    public static Path packDirectory() { return packDirectory; }
 
     static void start(Path packs) throws FormzException {
         packDirectory = packs;
@@ -68,12 +72,8 @@ public final class FormzContent {
         Map<String, ContentDefinition> content = placeable(result);
         Map<String, ContentDefinition> bySlot = new LinkedHashMap<>();
         content.forEach((name, definition) -> {
-            if (slots.hasSlot(name)) {
-                bySlot.put(slots.registryPath(name), definition);
-            } else {
-                OWN_NAMES.add(name);
-                register(name, definition);
-            }
+            if (slots.hasSlot(name)) bySlot.put(slots.registryPath(name), definition);
+            else { OWN_NAMES.add(name); register(name, definition); }
         });
         for (int i = 0; i < SLOTS; i++) register(SlotAllocator.slotName(i), bySlot.get(SlotAllocator.slotName(i)));
         apply(result, content);
@@ -82,7 +82,6 @@ public final class FormzContent {
         LOG.info("FormZ ready: {} pack(s), {} error(s)", result.packs().size(), result.errors().size());
     }
 
-    /** Re-reads the pack folder. The caller reloads the client's resources afterwards. */
     public static synchronized Report reload() throws FormzException {
         PackLoader.Result result = load();
         Map<String, ContentDefinition> content = placeable(result);
@@ -91,13 +90,15 @@ public final class FormzContent {
             content.remove(name);
         }
         apply(result, content);
-        LOG.info("Reloaded: {} pack(s), {} entries, {} error(s)",
-                result.packs().size(), entries.size(), result.errors().size());
-        return new Report(result.packs().size(), entries.size(), result.errors().size());
+        int unregistered = (int) entries.stream().filter(e -> !e.placeable()).count();
+        LOG.info("Reloaded: {} pack(s), {} entries, {} error(s)", result.packs().size(), entries.size(), result.errors().size());
+        return new Report(result.packs().size(), entries.size(), result.errors().size(), result.warnings().size(), unregistered);
     }
 
     private static PackLoader.Result load() {
         PackLoader.Result result = new PackLoader().load(packDirectory);
+        loadErrors = List.copyOf(result.errors());
+        loadWarnings = List.copyOf(result.warnings());
         result.errors().forEach(LOG::error);
         result.warnings().forEach(LOG::warn);
         result.packs().forEach(p -> LOG.info("Loaded pack {} {} ({} entries)",
@@ -116,16 +117,13 @@ public final class FormzContent {
         return content;
     }
 
-    /** Updates shapes, generated assets and the menu list to match the loaded content. */
-    private static void apply(PackLoader.Result result, Map<String, ContentDefinition> content)
-            throws FormzException {
+    private static void apply(PackLoader.Result result, Map<String, ContentDefinition> content) throws FormzException {
         Map<String, ContentDefinition> byPath = new LinkedHashMap<>();
         content.forEach((name, d) -> byPath.put(slots.registryPath(name), d));
         BLOCKS.forEach((path, block) -> {
             switch (byPath.get(path)) {
                 case ContentDefinition.Furniture f -> block.update(f.collision(), f.hitbox());
                 case ContentDefinition.Block b -> block.update(b.collision(), b.hitbox());
-                // Content that is gone: no collision, but it can still be targeted and broken.
                 case null, default -> block.update(List.<Box>of(), Box.footprint(HeightMode.FULL_BLOCK));
             }
         });
@@ -137,9 +135,11 @@ public final class FormzContent {
         for (PackLoader.Pack pack : result.packs()) {
             for (ContentDefinition d : pack.content()) {
                 String name = AssetWriter.registryName(pack.metadata().id(), d.id());
-                if (!content.containsKey(name)) continue;
                 Item item = ITEMS.get(slots.registryPath(name));
-                if (item != null) list.add(new Entry(pack.metadata().id(), pack.metadata().name(), item));
+                Kind kind = d instanceof ContentDefinition.Furniture ? Kind.FURNITURE
+                        : d instanceof ContentDefinition.Block ? Kind.BLOCK : Kind.ITEM;
+                list.add(new Entry(pack.metadata().id(), pack.metadata().name(), d.id(), d.name(),
+                        d.description(), kind, d, item));
             }
         }
         entries = List.copyOf(list);
@@ -148,24 +148,22 @@ public final class FormzContent {
     private static void createTab() {
         CreativeModeTab tab = FabricCreativeModeTab.builder()
                 .title(Component.literal("FormZ"))
-                .icon(() -> entries.isEmpty() ? ItemStack.EMPTY : new ItemStack(entries.get(0).item()))
-                .displayItems((parameters, output) -> entries.forEach(e -> output.accept(e.item())))
+                .icon(() -> entries.stream().filter(Entry::placeable).findFirst()
+                        .map(e -> new ItemStack(e.item())).orElse(ItemStack.EMPTY))
+                .displayItems((parameters, output) -> entries.stream().filter(Entry::placeable)
+                        .forEach(e -> output.accept(e.item())))
                 .build();
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB,
                 Identifier.fromNamespaceAndPath("formz", "content"), tab);
     }
 
-    /** {@code definition} is null for a slot that has nothing in it yet. */
     private static void register(String path, ContentDefinition definition) {
         Identifier id = Identifier.fromNamespaceAndPath("formz", path);
         ResourceKey<Block> blockKey = ResourceKey.create(Registries.BLOCK, id);
-        BlockBehaviour.Properties properties = BlockBehaviour.Properties.of()
-                .setId(blockKey).noOcclusion().dynamicShape();
+        BlockBehaviour.Properties properties = BlockBehaviour.Properties.of().setId(blockKey).noOcclusion().dynamicShape();
         if (definition instanceof ContentDefinition.Block b) {
             properties.strength((float) b.hardness(), (float) b.resistance()).sound(SoundType.STONE);
-        } else {
-            properties.strength(1.5f, 3).sound(SoundType.WOOD);
-        }
+        } else properties.strength(1.5f, 3).sound(SoundType.WOOD);
         FormzBlock block = Registry.register(BuiltInRegistries.BLOCK, blockKey, new FormzBlock(properties));
         ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, id);
         ITEMS.put(path, Registry.register(BuiltInRegistries.ITEM, itemKey,
