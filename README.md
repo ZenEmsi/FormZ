@@ -1,11 +1,16 @@
 # FormZ 0.1.0: engine core
 
-**Early build.** The Fabric mod in `fabric/` loads the packs in `FormZ/pack/` and lets you place their
-furniture and blocks. Needs Fabric API. Press **K** for the FormZ menu: a tab per pack, and a button
-that reloads the pack folder while you play (singleplayer). Sitting, items and the editor are not in yet.
+**Early build.** The Fabric mod in `fabric/` loads the packs in `FormZ/pack/`: furniture, blocks and
+items. Needs Fabric API. Press **K** for the FormZ menu, with a button that reloads the pack folder
+while you play (singleplayer).
+
+- Right click a chair or sofa to sit; sneak to stand up. Body Lock keeps the body facing the seat and
+  limits the camera.
+- Items work: 3D model or flat texture, stack size, durability, rarity, cooldown, and actions on right
+  or left click. Try the Magic Wand, Crystal Orb, and the Chime Block.
 
 New content added while playing uses one of 128 spare blocks, recorded in `FormZ/slots.json`; keep that
-file, or those placed blocks lose their content. Its hardness and sound stay at defaults until a restart.
+file (and `item-slots.json`), or those placed blocks lose their content. Its hardness and sound stay at defaults until a restart.
 The engine in `core/` does not depend on Minecraft.
 
 GitHub Actions builds both; the mod JAR is the `formz-mod` artifact of a successful run.
@@ -18,19 +23,17 @@ pack, and `FormZ/examples-installed.txt` stops deleted examples from coming back
 
 | Area | State |
 |---|---|
-| Pack discovery, metadata, dependencies, duplicate IDs, error reports | Done, tested |
-| Furniture, block and item definitions; FULL_BLOCK / HALF_BLOCK | Done, tested in part |
-| `.formz` export and import with traversal protection | Done, tested |
-| Model loading: Java JSON, .bbmodel, OBJ, glTF/GLB | Static geometry only; see limits |
-| Texture validation (PNG, JPEG) | Done; header checks only, no in-game loading |
-| Body Lock math and seat occupancy | Logic done and tested; not connected to players |
-| Three example packs | Load and validate; never seen in game |
-| Fabric mod startup: create `FormZ/pack`, load packs, log results | Written |
-| Placing furniture and blocks with Java JSON models | Written |
-| Items, other model formats in game, sitting entity, camera hook, packets | **Not started** |
-| In-game editor, importers' UI, pack manager UI, preview | **Not started** |
-| Behaviors, scripting, developer API with callbacks | **Not started** |
-| Multiplayer asset sync, settings screen | **Not started** |
+| Pack loading, validation, `.formz` export and import | Tested (engine tests) |
+| Placing furniture and blocks with Java JSON models | Tested in the real client |
+| Sitting, standing up, seat freed when furniture breaks, Body Lock | Tested in the real client, one player |
+| Items: use, cooldown, durability value, potion effect | Tested in the real client |
+| `on_attack` actions, durability wear, heal, multiple seats, disconnect | Written, **not tested** |
+| Java API (`FormzApi.onUse`, `onAttack`) | `onUse` tested; `onAttack` not |
+| Multiplayer on a dedicated server, sharing packs with clients | **Not tested / not done** |
+| OBJ, glTF, Blockbench models in game (they show as a plain cube) | **Not done** |
+| Animations, block GUI and states, scripting, in-game editor, importers, pack manager, settings | **Not done** |
+
+The client test runs on GitHub Actions (`fabric/src/gametest/`).
 
 ## Build and test the engine
 
@@ -73,9 +76,22 @@ IDs use `a-z 0-9 _`. Content is addressed as `pack_id:content_id`.
 | `sitting` | furniture | `enabled`, `position` or `positions`, `rotation`, `max_occupants` |
 | `body_lock` | furniture | `horizontal_limit`, `left_limit`, `right_limit`, `vertical_limit`, `allow_back_look`, ... |
 | `hardness`, `resistance` | blocks | |
+| `sound` | furniture, blocks | `wood`, `stone`, `metal`, `wool`, `glass`, `sand`, `gravel`, `grass`, `amethyst` |
+| `on_use` | all | list of actions, run on right click |
+| `on_attack` | items | list of actions, run on left click on a block or entity |
 | `max_stack_size`, `durability`, `rarity`, `cooldown_ticks` | items | |
 
-Unknown fields are ignored, so check spelling. Sound, animation and behavior fields are not read yet.
+Unknown fields are ignored, so check spelling. Animation fields are not read.
+
+Actions are a fixed list, so a pack cannot run commands or code:
+
+    {"type": "message", "text": "Hello"}
+    {"type": "sound", "sound": "minecraft:block.note_block.bell", "volume": 1, "pitch": 1}
+    {"type": "effect", "effect": "minecraft:speed", "duration_ticks": 200, "amplifier": 0}
+    {"type": "heal", "amount": 4}
+
+Upgrading from an earlier build: unchanged example packs are replaced by the new ones, and the old
+folder is kept as `.backup-<pack>-<version>`. Edits to an example are moved there too.
 
 ## Limits of the model loaders
 
