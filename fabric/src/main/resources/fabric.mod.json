@@ -3,13 +3,15 @@
   "id": "formz",
   "version": "0.1.0",
   "name": "FormZ",
-  "description": "Custom furniture, block and item framework. Early build: loads and checks content packs only.",
+  "description": "Custom furniture, block and item framework. Early build: furniture and blocks from content packs can be placed.",
   "icon": "assets/formz/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.formz.fabric.FormzMod"]
   },
+  "mixins": [{ "config": "formz.client.mixins.json", "environment": "client" }],
   "depends": {
+    "fabric-api": "*",
     "fabricloader": ">=0.19.5",
     "minecraft": "26.3",
     "java": ">=25"

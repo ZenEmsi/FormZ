@@ -1,5 +1,6 @@
 package dev.formz.core;
 
+import dev.formz.core.assets.AssetWriter;
 import dev.formz.core.content.BodyLockConfig;
 import dev.formz.core.content.Box;
 import dev.formz.core.content.ContentDefinition;
@@ -226,6 +227,25 @@ public class CoreTest {
         Files.move(packs.resolve("modern_furniture"), root.resolve("removed"));
         assertTrue(ExamplePacks.installOnce(source, packs, marker).isEmpty());
         assertFalse(Files.exists(packs.resolve("modern_furniture")));
+    }
+
+    @Test
+    public void assetsAreGeneratedForEveryFurnitureAndBlock() throws Exception {
+        Path out = temp.newFolder().toPath().resolve("generated");
+        var packs = new PackLoader().load(EXAMPLES).packs();
+        assertEquals(java.util.List.of(), AssetWriter.write(packs, out));
+        Path assets = out.resolve("assets/formz");
+        String chair = "modern_furniture.wooden_chair";
+        var model = Json.readObject(assets.resolve("models/block/" + chair + ".json"));
+        assertEquals("formz:block/" + chair, model.getAsJsonObject("textures").get("0").getAsString());
+        assertTrue(Files.isRegularFile(assets.resolve("textures/block/" + chair + ".png")));
+        assertTrue(Files.isRegularFile(assets.resolve("items/" + chair + ".json")));
+        try (Stream<Path> states = Files.list(assets.resolve("blockstates"))) {
+            assertEquals(8, states.count()); // five furniture and three blocks
+        }
+        // A second run replaces the folder instead of piling up.
+        AssetWriter.write(java.util.List.of(), out);
+        assertFalse(Files.exists(assets.resolve("blockstates")));
     }
 
     @Test

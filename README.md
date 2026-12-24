@@ -1,7 +1,7 @@
 # FormZ 0.1.0: engine core
 
-**Early build.** The Fabric mod in `fabric/` only creates `.minecraft/FormZ/pack/`, checks the
-packs there and writes the result to the game log. Nothing can be placed or used in game yet.
+**Early build.** The Fabric mod in `fabric/` loads the packs in `FormZ/pack/` and lets you place their
+furniture and blocks (creative tab "FormZ"). Needs Fabric API. Sitting, items and the editor are not in yet.
 The engine in `core/` does not depend on Minecraft.
 
 GitHub Actions builds both; the mod JAR is the `formz-mod` artifact of a successful run.
@@ -22,7 +22,8 @@ pack, and `FormZ/examples-installed.txt` stops deleted examples from coming back
 | Body Lock math and seat occupancy | Logic done and tested; not connected to players |
 | Three example packs | Load and validate; never seen in game |
 | Fabric mod startup: create `FormZ/pack`, load packs, log results | Written |
-| Registration, rendering, sitting entity, camera hook, packets | **Not started** |
+| Placing furniture and blocks with Java JSON models | Written |
+| Items, other model formats in game, sitting entity, camera hook, packets | **Not started** |
 | In-game editor, importers' UI, pack manager UI, preview | **Not started** |
 | Behaviors, scripting, developer API with callbacks | **Not started** |
 | Multiplayer asset sync, settings screen | **Not started** |

@@ -1,6 +1,7 @@
 package dev.formz.fabric;
 
 import dev.formz.core.FormzException;
+import dev.formz.core.assets.AssetWriter;
 import dev.formz.core.pack.ExamplePacks;
 import dev.formz.core.pack.PackLoader;
 import net.fabricmc.api.ModInitializer;
@@ -38,6 +39,14 @@ public final class FormzMod implements ModInitializer {
         result.warnings().forEach(LOG::warn);
         result.packs().forEach(p -> LOG.info("Loaded pack {} {} ({} entries)",
                 p.metadata().id(), p.metadata().version(), p.content().size()));
+        try {
+            Path generated = packs.resolveSibling("generated");
+            AssetWriter.write(result.packs(), generated).forEach(LOG::warn);
+            FormzResources.set(generated);
+        } catch (FormzException e) {
+            LOG.error(e.getMessage(), e);
+        }
+        LOG.info("Registered {} furniture and block entries", FormzContent.register(result.packs()));
         LOG.info("FormZ ready: {} pack(s), {} error(s)", result.packs().size(), result.errors().size());
     }
 }

@@ -1,0 +1,133 @@
+package dev.formz.core.assets;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import dev.formz.core.FormzException;
+import dev.formz.core.content.ContentDefinition;
+import dev.formz.core.io.Json;
+import dev.formz.core.io.SafePaths;
+import dev.formz.core.pack.PackLoader;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+
+/**
+ * Turns furniture and block definitions into the files Minecraft renders from. The output folder is
+ * owned by FormZ and rebuilt on every call.
+ */
+public final class AssetWriter {
+    private static final String[] FACINGS = {"north", "east", "south", "west"};
+
+    private AssetWriter() {}
+
+    /** Registry path of a definition. IDs never contain '.', so this cannot collide. */
+    public static String registryName(String packId, String contentId) {
+        return packId + "." + contentId;
+    }
+
+    /** Returns warnings. */
+    public static List<String> write(List<PackLoader.Pack> packs, Path output) throws FormzException {
+        List<String> warnings = new ArrayList<>();
+        try {
+            delete(output);
+            Path assets = Files.createDirectories(output.resolve("assets/formz"));
+            JsonObject language = new JsonObject();
+            for (PackLoader.Pack pack : packs) {
+                for (ContentDefinition d : pack.content()) {
+                    if (d instanceof ContentDefinition.Item) continue;
+                    String name = registryName(pack.metadata().id(), d.id());
+                    texture(pack.root(), d, assets.resolve("textures/block/" + name + ".png"));
+                    put(assets.resolve("models/block/" + name + ".json"), model(pack.root(), d, name, warnings));
+                    put(assets.resolve("blockstates/" + name + ".json"), blockstate(name));
+                    JsonObject item = new JsonObject();
+                    JsonObject reference = new JsonObject();
+                    reference.addProperty("type", "minecraft:model");
+                    reference.addProperty("model", "formz:block/" + name);
+                    item.add("model", reference);
+                    put(assets.resolve("items/" + name + ".json"), item);
+                    language.addProperty("block.formz." + name, d.name());
+                }
+            }
+            put(assets.resolve("lang/en_us.json"), language);
+            return warnings;
+        } catch (IOException e) {
+            throw new FormzException("Cannot write the generated assets: " + e.getMessage(), e);
+        }
+    }
+
+    private static void texture(Path root, ContentDefinition d, Path target) throws FormzException, IOException {
+        BufferedImage image = ImageIO.read(SafePaths.resolve(root, d.texture()).toFile());
+        if (image == null) throw new FormzException("Cannot decode texture " + d.texture());
+        Files.createDirectories(target.getParent());
+        ImageIO.write(image, "png", target.toFile());
+    }
+
+    private static JsonObject model(Path root, ContentDefinition d, String name, List<String> warnings)
+            throws FormzException {
+        String texture = "formz:block/" + name;
+        JsonObject textures = new JsonObject();
+        textures.addProperty("particle", texture);
+        JsonObject out = new JsonObject();
+        JsonObject source = d.model().toLowerCase().endsWith(".json")
+                ? Json.readObject(SafePaths.resolve(root, d.model())) : null;
+        if (source == null || !source.has("elements")) {
+            warnings.add(name + ": only Java JSON models can be shown in game yet; showing a plain cube");
+            out.addProperty("parent", "minecraft:block/cube_all");
+            textures.addProperty("all", texture);
+            out.add("textures", textures);
+            return out;
+        }
+        // The definition has one texture, so every slot the model mentions points at it.
+        for (JsonElement element : Json.array(source, "elements")) {
+            JsonObject faces = Json.object(element.getAsJsonObject(), "faces");
+            for (String side : faces.keySet()) {
+                JsonObject face = Json.object(faces, side);
+                String slot = Json.string(face, "texture", "#0");
+                if (!slot.startsWith("#")) slot = "#0";
+                face.addProperty("texture", slot);
+                textures.addProperty(slot.substring(1), texture);
+            }
+        }
+        out.addProperty("parent", "minecraft:block/block");
+        out.add("textures", textures);
+        JsonArray elements = Json.array(source, "elements");
+        out.add("elements", elements);
+        if (source.has("display")) out.add("display", source.get("display"));
+        return out;
+    }
+
+    private static JsonObject blockstate(String name) {
+        JsonObject variants = new JsonObject();
+        for (int turn = 0; turn < FACINGS.length; turn++) {
+            JsonObject variant = new JsonObject();
+            variant.addProperty("model", "formz:block/" + name);
+            if (turn > 0) variant.addProperty("y", turn * 90);
+            variants.add("facing=" + FACINGS[turn], variant);
+        }
+        JsonObject state = new JsonObject();
+        state.add("variants", variants);
+        return state;
+    }
+
+    private static void put(Path file, JsonObject json) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, json.toString(), StandardCharsets.UTF_8);
+    }
+
+    private static void delete(Path root) throws IOException {
+        if (!Files.exists(root)) return;
+        try (Stream<Path> walk = Files.walk(root)) {
+            // Files.walk does not follow links, so nothing outside the folder is touched.
+            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+        }
+    }
+}
