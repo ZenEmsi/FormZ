@@ -1,4 +1,6 @@
-﻿{
+{
+  "formz.menu.move_hint": "Click another slot to move the item",
+  "formz.menu.move_creative_only": "Moving items in multiplayer needs Creative mode",
     "formz.menu.title":  "FormZ",
     "formz.menu.all":  "All",
     "formz.menu.reload":  "Reload",

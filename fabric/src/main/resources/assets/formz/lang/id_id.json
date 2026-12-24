@@ -1,4 +1,6 @@
-﻿{
+{
+  "formz.menu.move_hint": "Klik slot lain untuk memindahkan item",
+  "formz.menu.move_creative_only": "Memindahkan item di multiplayer butuh mode Creative",
     "formz.menu.title":  "FormZ",
     "formz.menu.all":  "Alle",
     "formz.menu.reload":  "Herladen",

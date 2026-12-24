@@ -1,5 +1,6 @@
 package dev.formz.fabric.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.formz.core.FormzException;
 import dev.formz.fabric.FormzContent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -25,8 +26,9 @@ import java.util.Set;
 public final class FormzScreen extends Screen {
     private static final int COLUMNS = 9, ROWS = 3, CELL = 18, SLOT_SIZE = 17;
     private static final int LEFT_WIDTH = 86, INFO_WIDTH = 116, WIDTH = LEFT_WIDTH + COLUMNS * CELL + INFO_WIDTH + 22, HEIGHT = 220;
-    private static final int PANEL = 0xFFE7E7E7, BORDER = 0xFF343434, SLOT = 0xFF777777, HOVER = 0xFFB6B6B6;
-    private static final int TEXT = 0xFF202020, MUTED = 0xFF515151, ACCENT = 0xFF305F78;
+    private static final int PANEL = 0xFFC6C6C6, BORDER = 0xFF000000, SLOT = 0xFF8B8B8B, HOVER = 0xFFC5C5C5;
+    private static final int TEXT = 0xFF404040, MUTED = 0xFF555555, ACCENT = 0xFF2E5F2E;
+    private static final int LIGHT = 0xFFFFFFFF, SHADOW = 0xFF555555, SLOT_DARK = 0xFF373737;
     private static final Set<String> FAVORITES = new LinkedHashSet<>();
 
     private enum Filter { ALL, FURNITURE, BLOCKS, ITEMS, PACKS, FAVORITES }
@@ -40,6 +42,8 @@ public final class FormzScreen extends Screen {
     private String lastClickKey = "";
     private long lastClickAt;
     private long selectionPulseUntil;
+    /** Inventory slot picked up for moving, or -1. */
+    private int moveSource = -1;
 
     public FormzScreen() { super(Component.translatable("formz.menu.title")); }
     private int left() { return (width - WIDTH) / 2; }
@@ -96,6 +100,19 @@ public final class FormzScreen extends Screen {
                 .thenComparing(FormzContent.Entry::key)).toList();
     }
 
+    private boolean packList() { return filter == Filter.PACKS && pack.isEmpty(); }
+
+    private List<Map.Entry<String, String>> shownPacks() {
+        String q = search == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT);
+        return packs().entrySet().stream()
+                .filter(p -> (p.getKey() + " " + p.getValue()).toLowerCase(Locale.ROOT).contains(q)).toList();
+    }
+
+    private int maxScroll() {
+        int rows = packList() ? shownPacks().size() : (shown().size() + COLUMNS - 1) / COLUMNS;
+        return Math.max(0, rows - ROWS);
+    }
+
     private void reload() {
         if (minecraft.level != null && !minecraft.hasSingleplayerServer()) {
             setStatus(Component.translatable("formz.menu.reload_singleplayer")); return;
@@ -113,38 +130,35 @@ public final class FormzScreen extends Screen {
     }
     private void setStatus(Component value) { status = value; statusUntil = System.currentTimeMillis() + 6000; }
     private void toggleFavorite() {
-        if (selected == null) return;
+        if (selected == null) { setStatus(Component.translatable("formz.menu.select")); return; }
         if (!FAVORITES.add(selected.key())) FAVORITES.remove(selected.key());
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         int x = left(), y = top();
-        graphics.fill(x, y, x + WIDTH, y + HEIGHT, PANEL);
-        graphics.outline(x, y, WIDTH, HEIGHT, BORDER);
-        graphics.text(font, clipped(title.getString(), LEFT_WIDTH - 16), x + 8, y + 11, TEXT);
-        graphics.text(font, clipped(Component.translatable("formz.menu.count", shown().size(), FormzContent.entries().size()).getString(), LEFT_WIDTH - 16), x + 8, y + 23, MUTED);
+        panel(graphics, x, y, WIDTH, HEIGHT);
+        graphics.text(font, clipped(title.getString(), LEFT_WIDTH - 16), x + 8, y + 11, TEXT, false);
+        graphics.text(font, clipped(Component.translatable("formz.menu.count", shown().size(), FormzContent.entries().size()).getString(), LEFT_WIDTH - 16), x + 8, y + 23, TEXT, false);
 
         String[] labels = {"All", "Furniture", "Blocks", "Items", "Packs", "Favorites"};
         Filter[] filters = Filter.values();
         for (int i = 0; i < filters.length; i++) {
             int ty = y + 35 + i * 20;
             boolean active = filter == filters[i];
-            graphics.fill(x + 5, ty, x + LEFT_WIDTH - 5, ty + 18, active ? HOVER : SLOT);
-            graphics.text(font, clipped(Component.translatable("formz.menu.tab." + labels[i].toLowerCase(Locale.ROOT)).getString(), LEFT_WIDTH - 24), x + 10, ty + 5, active ? TEXT : MUTED);
+            slotBox(graphics, x + 5, ty, LEFT_WIDTH - 10, 18, active ? HOVER : SLOT);
+            graphics.text(font, clipped(Component.translatable("formz.menu.tab." + labels[i].toLowerCase(Locale.ROOT)).getString(), LEFT_WIDTH - 24), x + 10, ty + 5, 0xFFFFFFFF, true);
         }
 
-        if (filter == Filter.PACKS && pack.isEmpty()) {
-            int line = 0;
-            for (Map.Entry<String, String> p : packs().entrySet()) {
-                if (line++ >= ROWS) break;
-                int py = gridY() + (line - 1) * 18;
-                graphics.fill(gridX(), py, gridX() + COLUMNS * CELL, py + 17, SLOT);
-                graphics.text(font, font.plainSubstrByWidth(p.getValue(), COLUMNS * CELL - 8), gridX() + 4, py + 4, TEXT);
+        scroll = Math.max(0, Math.min(scroll, maxScroll()));
+        if (packList()) {
+            List<Map.Entry<String, String>> list = shownPacks();
+            for (int row = 0; row < ROWS && scroll + row < list.size(); row++) {
+                int py = gridY() + row * CELL;
+                slotBox(graphics, gridX(), py, COLUMNS * CELL - 1, SLOT_SIZE, SLOT);
+                graphics.text(font, clipped(list.get(scroll + row).getValue(), COLUMNS * CELL - 8), gridX() + 4, py + 5, 0xFFFFFFFF, true);
             }
         }
-        List<FormzContent.Entry> entries = filter == Filter.PACKS && pack.isEmpty() ? List.of() : shown();
-        int max = Math.max(0, (entries.size() + COLUMNS - 1) / COLUMNS - ROWS);
-        scroll = Math.max(0, Math.min(scroll, max));
+        List<FormzContent.Entry> entries = packList() ? List.of() : shown();
         FormzContent.Entry hovered = null;
         for (int cell = 0; cell < COLUMNS * ROWS && !(filter == Filter.PACKS && pack.isEmpty()); cell++) {
             int cx = gridX() + cell % COLUMNS * CELL, cy = gridY() + cell / COLUMNS * CELL;
@@ -152,47 +166,46 @@ public final class FormzScreen extends Screen {
             FormzContent.Entry entry = index < entries.size() ? entries.get(index) : null;
             boolean over = inside(mouseX, mouseY, cx, cy, SLOT_SIZE, SLOT_SIZE);
             boolean active = entry != null && selected != null && selected.key().equals(entry.key());
-            int slotColor = over ? HOVER : active ? 0xFF9AB0A5 : SLOT;
-            graphics.fill(cx, cy, cx + SLOT_SIZE, cy + SLOT_SIZE, slotColor);
+            int slotColor = over ? HOVER : active ? 0xFFA8C8A8 : SLOT;
+            slotBox(graphics, cx, cy, SLOT_SIZE, SLOT_SIZE, slotColor);
             if (entry != null) {
                 if (entry.item() != null) graphics.item(new ItemStack(entry.item()), cx + 2, cy + 2);
-                else graphics.text(font, Component.literal(entry.kind() == FormzContent.Kind.ITEM ? "I" : "?"), cx + 7, cy + 6, ACCENT);
+                else graphics.text(font, Component.literal(entry.kind() == FormzContent.Kind.ITEM ? "I" : "?"), cx + 6, cy + 5, 0xFFFFFFFF, true);
                 if (over) hovered = entry;
             }
         }
-        if (entries.isEmpty() && !(filter == Filter.PACKS && pack.isEmpty())) graphics.text(font, Component.translatable("formz.menu.empty_filtered"), gridX() + 4, gridY() + 6, MUTED);
+        if (entries.isEmpty() && !(filter == Filter.PACKS && pack.isEmpty())) graphics.text(font, Component.translatable("formz.menu.empty_filtered"), gridX() + 4, gridY() + 6, TEXT, false);
 
 
         drawPlayerInventory(graphics);
+        if (hovered != null && hovered.item() != null) graphics.setTooltipForNextFrame(font, new ItemStack(hovered.item()), mouseX, mouseY);
 
-        graphics.fill(infoX(), y + 31, infoX() + INFO_WIDTH, y + HEIGHT - 28, 0xFFD3D3D3);
-        graphics.outline(infoX(), y + 31, INFO_WIDTH, HEIGHT - 59, BORDER);
+        slotBox(graphics, infoX(), y + 31, INFO_WIDTH, HEIGHT - 59, SLOT);
         drawDetails(graphics, selected, infoX() + 7, y + 40);
-        if (System.currentTimeMillis() < statusUntil) graphics.text(font, clipped(status.getString(), COLUMNS * CELL), gridX(), y + HEIGHT - 12, MUTED);
+        if (System.currentTimeMillis() < statusUntil) graphics.text(font, clipped(status.getString(), COLUMNS * CELL), gridX(), y + HEIGHT - 12, TEXT, false);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }
 
     private void drawPlayerInventory(GuiGraphicsExtractor graphics) {
         if (minecraft.player == null) return;
         int x = gridX(), y = inventoryY();
-        graphics.text(font, clipped(Component.translatable("formz.menu.inventory").getString(), COLUMNS * CELL), x, y - 10, MUTED);
+        graphics.text(font, clipped(Component.translatable("formz.menu.inventory").getString(), COLUMNS * CELL), x, y - 10, TEXT, false);
         Inventory inventory = minecraft.player.getInventory();
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 int slot = 9 + row * 9 + col;
-                drawInventorySlot(graphics, inventory.getItem(slot), x + 1 + col * CELL, y + row * CELL);
+                drawInventorySlot(graphics, inventory.getItem(slot), slot, x + 1 + col * CELL, y + row * CELL);
             }
         }
         int hotbarY = y + 3 * CELL + 6;
         for (int col = 0; col < 9; col++) {
-            drawInventorySlot(graphics, inventory.getItem(col), x + 1 + col * CELL, hotbarY);
+            drawInventorySlot(graphics, inventory.getItem(col), col, x + 1 + col * CELL, hotbarY);
         }
     }
 
-    private void drawInventorySlot(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y) {
-        boolean selectedSlot = minecraft.player != null && x == gridX() + 1 + minecraft.player.getInventory().getSelectedSlot() * CELL
-                && y == inventoryY() + 3 * CELL + 6;
-        graphics.fill(x, y, x + SLOT_SIZE, y + SLOT_SIZE, selectedSlot ? HOVER : SLOT);
+    private void drawInventorySlot(GuiGraphicsExtractor graphics, ItemStack stack, int slot, int x, int y) {
+        boolean held = minecraft.player != null && slot == minecraft.player.getInventory().getSelectedSlot();
+        slotBox(graphics, x, y, SLOT_SIZE, SLOT_SIZE, slot == moveSource ? 0xFFA8C8A8 : held ? HOVER : SLOT);
         if (!stack.isEmpty()) {
             graphics.item(stack, x + 2, y + 2);
             graphics.itemDecorations(font, stack, x + 2, y + 2);
@@ -200,23 +213,23 @@ public final class FormzScreen extends Screen {
     }
     private void drawDetails(GuiGraphicsExtractor g, FormzContent.Entry e, int x, int y) {
         if (e == null) {
-            g.text(font, clipped(Component.translatable("formz.menu.select").getString(), INFO_WIDTH - 14), x, y, MUTED);
+            g.text(font, clipped(Component.translatable("formz.menu.select").getString(), INFO_WIDTH - 14), x, y, 0xFFFFFFFF, true);
             return;
         }
         int color = System.currentTimeMillis() < selectionPulseUntil ? ACCENT : TEXT;
-        g.text(font, clipped(e.name(), INFO_WIDTH - 14), x, y, color);
-        g.text(font, clipped(e.kind().name(), INFO_WIDTH - 14), x, y + 16, ACCENT);
-        g.text(font, clipped(e.packName(), INFO_WIDTH - 14), x, y + 31, MUTED);
-        g.text(font, clipped(e.key(), INFO_WIDTH - 14), x, y + 46, MUTED);
+        g.text(font, clipped(e.name(), INFO_WIDTH - 14), x, y, 0xFFFFFFFF, true);
+        g.text(font, clipped(e.kind().name(), INFO_WIDTH - 14), x, y + 16, 0xFFFFFF55, true);
+        g.text(font, clipped(e.packName(), INFO_WIDTH - 14), x, y + 31, 0xFFE0E0E0, true);
+        g.text(font, clipped(e.key(), INFO_WIDTH - 14), x, y + 46, 0xFFE0E0E0, true);
         String description = e.description().isBlank()
                 ? Component.translatable("formz.menu.no_description").getString() : e.description();
         int line = y + 65;
         for (String part : wrapPixels(description, INFO_WIDTH - 14, 3)) {
-            g.text(font, part, x, line, TEXT);
+            g.text(font, part, x, line, 0xFFFFFFFF, true);
             line += 11;
         }
-        if (!e.placeable()) g.text(font, clipped(Component.translatable("formz.menu.not_registered").getString(), INFO_WIDTH - 14), x, y + 112, 0xFF905526);
-        else if (FAVORITES.contains(e.key())) g.text(font, clipped(Component.translatable("formz.menu.favorited").getString(), INFO_WIDTH - 14), x, y + 112, ACCENT);
+        if (!e.placeable()) g.text(font, clipped(Component.translatable("formz.menu.not_registered").getString(), INFO_WIDTH - 14), x, y + 112, 0xFFFFAA00, true);
+        else if (FAVORITES.contains(e.key())) g.text(font, clipped(Component.translatable("formz.menu.favorited").getString(), INFO_WIDTH - 14), x, y + 112, 0xFF55FF55, true);
     }
 
     private String clipped(String text, int width) {
@@ -241,27 +254,34 @@ public final class FormzScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y(); int x = left(), y = top();
+        if (!search.isMouseOver(mx, my)) setFocused(null);
+        int slot = inventorySlotAt(mx, my);
+        if (slot >= 0 && isLeft(event)) { clickInventorySlot(slot); return true; }
+        moveSource = -1;
         for (int i = 0; i < Filter.values().length; i++) if (inside(mx, my, x + 5, y + 35 + i * 20, LEFT_WIDTH - 10, 18)) {
             filter = Filter.values()[i]; pack = ""; scroll = 0; selected = null; return true;
         }
-        if (filter == Filter.PACKS && pack.isEmpty() && inside(mx, my, gridX(), gridY(), COLUMNS * CELL, ROWS * CELL)) {
-            int index = (int)(my - gridY()) / 18;
-            List<String> ids = List.copyOf(packs().keySet());
-            if (index < ids.size() && index < 6) selectTab(ids.get(index));
+        if (packList() && inside(mx, my, gridX(), gridY(), COLUMNS * CELL, ROWS * CELL)) {
+            int index = scroll + (int)(my - gridY()) / CELL;
+            List<Map.Entry<String, String>> list = shownPacks();
+            if (index < list.size() && isLeft(event)) {
+                search.setValue("");
+                selectTab(list.get(index).getKey());
+            }
             return true;
         }
         if (inside(mx, my, gridX(), gridY(), COLUMNS * CELL, ROWS * CELL)) {
             int cell = (int)(my - gridY()) / CELL * COLUMNS + (int)(mx - gridX()) / CELL;
             List<FormzContent.Entry> entries = shown(); int index = scroll * COLUMNS + cell;
-            if (index < entries.size() && event.button() == 0) {
+            if (index < entries.size() && isLeft(event)) {
                 FormzContent.Entry clicked = entries.get(index);
                 long now = System.currentTimeMillis();
-                boolean repeated = clicked.key().equals(lastClickKey) && now - lastClickAt <= 350;
+                boolean repeated = doubleClick || (clicked.key().equals(lastClickKey) && now - lastClickAt <= 500);
                 selected = clicked;
                 selectionPulseUntil = now + 280;
                 lastClickKey = clicked.key();
                 lastClickAt = now;
-                if (doubleClick || repeated) {
+                if (repeated) {
                     if (clicked.placeable()) give(new ItemStack(clicked.item()));
                     else setStatus(Component.translatable("formz.menu.not_placeable"));
                 } else {
@@ -271,6 +291,86 @@ public final class FormzScreen extends Screen {
             return true;
         }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    private static boolean isLeft(MouseButtonEvent event) { return event.button() == InputConstants.MOUSE_BUTTON_LEFT; }
+
+    /** Vanilla container panel: black frame, white top-left edge, dark bottom-right edge. */
+    private static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, BORDER);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, PANEL);
+        g.fill(x + 1, y + 1, x + w - 2, y + 3, LIGHT);
+        g.fill(x + 1, y + 1, x + 3, y + h - 2, LIGHT);
+        g.fill(x + 2, y + h - 3, x + w - 1, y + h - 1, SHADOW);
+        g.fill(x + w - 3, y + 2, x + w - 1, y + h - 1, SHADOW);
+    }
+
+    /** Vanilla inset slot: dark top-left edge, white bottom-right edge. */
+    private static void slotBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+        g.fill(x, y, x + w, y + h, LIGHT);
+        g.fill(x, y, x + w - 1, y + h - 1, SLOT_DARK);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, color);
+    }
+
+    private int inventorySlotAt(double mx, double my) {
+        for (int slot = 0; slot < 36; slot++) {
+            int row = slot < 9 ? 3 : slot / 9 - 1;
+            int y = inventoryY() + row * CELL + (slot < 9 ? 6 : 0);
+            if (inside(mx, my, gridX() + 1 + slot % 9 * CELL, y, SLOT_SIZE, SLOT_SIZE)) return slot;
+        }
+        return -1;
+    }
+
+    /** First click picks a stack (and holds it, if on the hotbar); second click moves, merges or swaps it. */
+    private void clickInventorySlot(int slot) {
+        if (minecraft.player == null) return;
+        Inventory inventory = minecraft.player.getInventory();
+        if (slot < 9) inventory.setSelectedSlot(slot);
+        if (moveSource < 0) {
+            if (!inventory.getItem(slot).isEmpty()) {
+                moveSource = slot;
+                setStatus(Component.translatable("formz.menu.move_hint"));
+            }
+            return;
+        }
+        int from = moveSource;
+        moveSource = -1;
+        if (from == slot) return;
+        if (minecraft.hasSingleplayerServer()) {
+            var server = minecraft.getSingleplayerServer();
+            var playerId = minecraft.player.getUUID();
+            server.execute(() -> {
+                var player = server.getPlayerList().getPlayer(playerId);
+                if (player == null) return;
+                move(player.getInventory(), from, slot);
+                player.containerMenu.broadcastChanges();
+            });
+            return;
+        }
+        if (!minecraft.player.hasInfiniteMaterials()) {
+            setStatus(Component.translatable("formz.menu.move_creative_only"));
+            return;
+        }
+        move(inventory, from, slot);
+        for (int changed : new int[]{from, slot}) {
+            minecraft.gameMode.handleCreativeModeItemAdd(inventory.getItem(changed), changed < 9 ? 36 + changed : changed);
+        }
+    }
+
+    private static void move(Inventory inventory, int from, int to) {
+        ItemStack source = inventory.getItem(from).copy(), target = inventory.getItem(to).copy();
+        if (source.isEmpty()) return;
+        int merged = ItemStack.isSameItemSameComponents(source, target)
+                ? Math.min(source.getCount(), target.getMaxStackSize() - target.getCount()) : 0;
+        if (merged > 0) {
+            target.grow(merged);
+            source.shrink(merged);
+            inventory.setItem(from, source);
+            inventory.setItem(to, target);
+        } else {
+            inventory.setItem(from, target);
+            inventory.setItem(to, source);
+        }
     }
 
     private void give(ItemStack source) {
@@ -319,10 +419,10 @@ public final class FormzScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        int step = scrollY > 0 ? -1 : 1; List<FormzContent.Entry> entries = shown();
-        scroll = Math.max(0, Math.min(scroll + step, Math.max(0, (entries.size() + COLUMNS - 1) / COLUMNS - ROWS))); return true;
+        int step = scrollY > 0 ? -1 : 1;
+        scroll = Math.max(0, Math.min(scroll + step, maxScroll())); return true;
     }
-    @Override public boolean keyPressed(KeyEvent event) { if (FormzClient.openMenuKey().matches(event)) { onClose(); return true; } return super.keyPressed(event); }
+    @Override public boolean keyPressed(KeyEvent event) { if (!search.isFocused() && FormzClient.openMenuKey().matches(event)) { onClose(); return true; } return super.keyPressed(event); }
     @Override public boolean isPauseScreen() { return false; }
     private static boolean inside(double px, double py, int x, int y, int w, int h) { return px >= x && py >= y && px < x + w && py < y + h; }
 }
