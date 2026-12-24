@@ -409,7 +409,7 @@ final class ModelWorkspace extends Screen {
             }
             g.disableScissor();
         }
-        String status=message.isEmpty()?"L-drag empty: orbit | R-drag: pan | Wheel: zoom | G/S/R: tools":message;
+        String status=message.isEmpty()?"Empty: orbit | Right: pan | Scroll: zoom":message;
         g.text(font,font.plainSubstrByWidth(status,Math.max(1,vw()-8)),vx()+4,height-17,message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
         if(confirmDiscard)g.text(font,"Press Back again to discard changes.",6,height-28,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);

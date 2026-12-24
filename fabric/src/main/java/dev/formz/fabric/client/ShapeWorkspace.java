@@ -360,7 +360,7 @@ final class ShapeWorkspace extends Screen {
             }
         }
         g.disableScissor();
-        String status=message.isEmpty()?"Drag handles to edit | Drag empty to orbit | Right-drag to pan":message;
+        String status=message.isEmpty()?"Handles: edit | Empty: orbit | Right: pan | Scroll: zoom":message;
         g.text(font,font.plainSubstrByWidth(status,Math.max(1,vw()-6)),vx()+3,height-17, message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
         if(discard)g.text(font,"Back again to discard",4,height-27,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);
