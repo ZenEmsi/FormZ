@@ -16,9 +16,30 @@ jobs:
       - working-directory: fabric
         run: |
           CP=$(gradle -q printClasspath | grep '^CP=' | cut -c4-)
-          P=net.minecraft
-          for c in server.packs.repository.PackRepository server.packs.repository.Pack\$Position client.Minecraft; do
-            echo "=== $c"; javap -p -cp "$CP" "$P.$c" | grep -vE 'lambda\$' | grep -E 'sources|discoverAvailable|available|TOP|BOTTOM|resourcePackRepository' || true
-          done
-          echo "=== drops"; javap -p -cp "$CP" $P.world.level.block.state.BlockBehaviour | grep -E ' getDrops| getShape\(| getCollisionShape| getOcclusionShape| propagatesSkylightDown'
-          echo "=== sound"; javap -cp "$CP" $P.world.level.block.SoundType | grep -E ' (WOOD|STONE);'
+          M=net.minecraft
+          F=net.fabricmc.fabric.api
+          p() { echo "=== $1"; javap -protected -cp "$CP" "$1" | grep -vE 'lambda\$' | grep -E "${2:-.}" || true; }
+          p $M.client.gui.screens.Screen 'Screen\(|init\(|extract|mouseClicked|mouseScrolled|keyPressed|onClose|isPauseScreen|addRenderableWidget|font|width|height|minecraft'
+          p $M.client.gui.GuiGraphicsExtractor ' fill\(|outline|item\(|fakeItem|itemDecorations|text\(|centeredText|setTooltip|Tooltip'
+          p $M.client.gui.components.Button 'builder|bounds'
+          p "$M.client.gui.components.Button\$Builder"
+          p $M.client.KeyMapping 'KeyMapping\(|consumeClick|matches'
+          p "$M.client.KeyMapping\$Category"
+          p $M.client.Minecraft 'setScreen|reloadResourcePacks| gui;| player;| gameMode;| font;| level;|getSingleplayerServer|hasSingleplayerServer|getInstance|execute'
+          p $M.client.gui.Gui 'setScreen| screen\('
+          p $M.client.multiplayer.MultiPlayerGameMode 'CreativeMode'
+          p $M.world.entity.player.Inventory 'getItem\(|setItem\(|getSelectedSlot'
+          p $M.world.entity.player.Player 'hasInfiniteMaterials|getInventory|sendOverlayMessage|sendSystemMessage|displayClientMessage'
+          p $M.client.input.MouseButtonEvent
+          p "$M.world.level.block.state.BlockBehaviour\$Properties" 'dynamicShape'
+          p $M.util.Util 'getPlatform'
+          p "$M.util.Util\$OS" 'openPath|openFile'
+          echo "=== keys"; javap -constants -cp "$CP" com.mojang.blaze3d.platform.InputConstants | grep -E 'KEY_K |KEY_ESCAPE '
+          for j in $(echo "$CP" | tr ':' '\n' | grep -E 'key-mapping|lifecycle|client-gametest'); do unzip -l "$j" | grep -oE 'net/fabricmc/fabric/api/.*\.class'; done | grep -E 'KeyMappingHelper|ClientTickEvents|gametest' 
+          p $F.client.keymapping.v1.KeyMappingHelper
+          p $F.client.event.lifecycle.v1.ClientTickEvents
+          p $F.client.gametest.v1.FabricClientGameTest
+          p $F.client.gametest.v1.context.ClientGameTestContext
+          p $F.client.gametest.v1.context.TestSingleplayerContext
+          p $F.client.gametest.v1.world.TestWorldBuilder
+          p $F.client.gametest.v1.context.TestServerContext
