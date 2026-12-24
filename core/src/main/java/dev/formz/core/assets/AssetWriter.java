@@ -171,12 +171,12 @@ public final class AssetWriter {
         JsonArray elements = Json.array(source, "elements");
         out.add("elements", elements);
         JsonObject display = source.has("display") ? source.getAsJsonObject("display").deepCopy() : new JsonObject();
-        // Vanilla block/block tilts icons 30 degrees; furniture reads better flatter, and centred.
+        // Vanilla block/block angle and scale, nudged slightly up and to the right in the GUI.
         if (!display.has("gui")) {
             JsonObject gui = new JsonObject();
-            gui.add("rotation", array(12, 225, 0));
-            gui.add("translation", array(0, -0.5, 0));
-            gui.add("scale", array(0.55, 0.55, 0.55));
+            gui.add("rotation", array(30, 225, 0));
+            gui.add("translation", array(1.5, 1.5, 0));
+            gui.add("scale", array(0.625, 0.625, 0.625));
             display.add("gui", gui);
         }
         out.add("display", display);
