@@ -170,23 +170,8 @@ public final class AssetWriter {
         out.add("textures", textures);
         JsonArray elements = Json.array(source, "elements");
         out.add("elements", elements);
-        JsonObject display = source.has("display") ? source.getAsJsonObject("display").deepCopy() : new JsonObject();
-        // Vanilla block/block angle and scale, nudged slightly up and to the right in the GUI.
-        if (!display.has("gui")) {
-            JsonObject gui = new JsonObject();
-            gui.add("rotation", array(30, 225, 0));
-            gui.add("translation", array(1.5, 1.5, 0));
-            gui.add("scale", array(0.625, 0.625, 0.625));
-            display.add("gui", gui);
-        }
-        out.add("display", display);
+        if (source.has("display")) out.add("display", source.get("display"));
         return out;
-    }
-
-    private static JsonArray array(double... values) {
-        JsonArray a = new JsonArray();
-        for (double v : values) a.add(v);
-        return a;
     }
 
     private static JsonObject blockstate(String model) {

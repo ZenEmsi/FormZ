@@ -24,7 +24,7 @@ import java.util.Set;
 
 /** Dedicated FormZ content browser. Its list is independent of vanilla Creative Inventory tabs. */
 public final class FormzScreen extends Screen {
-    private static final int COLUMNS = 9, ROWS = 3, CELL = 18, SLOT_SIZE = 17;
+    private static final int COLUMNS = 9, ROWS = 3, CELL = 18, SLOT_SIZE = 18;
     private static final int LEFT_WIDTH = 86, INFO_WIDTH = 116, WIDTH = LEFT_WIDTH + COLUMNS * CELL + INFO_WIDTH + 22, HEIGHT = 220;
     private static final int PANEL = 0xFFC6C6C6, BORDER = 0xFF000000, SLOT = 0xFF8B8B8B, HOVER = 0xFFC5C5C5;
     private static final int TEXT = 0xFF404040, MUTED = 0xFF555555, ACCENT = 0xFF2E5F2E;
@@ -169,7 +169,7 @@ public final class FormzScreen extends Screen {
             int slotColor = over ? HOVER : active ? 0xFFA8C8A8 : SLOT;
             slotBox(graphics, cx, cy, SLOT_SIZE, SLOT_SIZE, slotColor);
             if (entry != null) {
-                if (entry.item() != null) graphics.item(new ItemStack(entry.item()), cx + 2, cy + 2);
+                if (entry.item() != null) graphics.item(new ItemStack(entry.item()), cx + 1, cy + 1);
                 else graphics.text(font, Component.literal(entry.kind() == FormzContent.Kind.ITEM ? "I" : "?"), cx + 6, cy + 5, 0xFFFFFFFF, true);
                 if (over) hovered = entry;
             }
@@ -207,8 +207,8 @@ public final class FormzScreen extends Screen {
         boolean held = minecraft.player != null && slot == minecraft.player.getInventory().getSelectedSlot();
         slotBox(graphics, x, y, SLOT_SIZE, SLOT_SIZE, slot == moveSource ? 0xFFA8C8A8 : held ? HOVER : SLOT);
         if (!stack.isEmpty()) {
-            graphics.item(stack, x + 2, y + 2);
-            graphics.itemDecorations(font, stack, x + 2, y + 2);
+            graphics.item(stack, x + 1, y + 1);
+            graphics.itemDecorations(font, stack, x + 1, y + 1);
         }
     }
     private void drawDetails(GuiGraphicsExtractor g, FormzContent.Entry e, int x, int y) {
