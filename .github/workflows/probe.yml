@@ -1,0 +1,30 @@
+name: probe
+on:
+  push:
+    branches: [api-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.6.0' }
+      - working-directory: fabric
+        run: |
+          CP=$(gradle -q printClasspath | grep '^CP=' | cut -c4-)
+          P=net.minecraft
+          for c in world.level.block.Block world.level.block.state.BlockBehaviour world.level.block.state.BlockBehaviour\$Properties \
+            world.level.block.HorizontalDirectionalBlock world.item.context.BlockPlaceContext world.phys.shapes.Shapes world.item.BlockItem \
+            world.item.Item\$Properties core.Registry resources.Identifier resources.ResourceKey world.item.Rarity \
+            server.packs.repository.PackRepository server.packs.repository.Pack server.packs.repository.Pack\$Metadata \
+            server.packs.repository.Pack\$ResourcesSupplier server.packs.PackLocationInfo server.packs.PackSelectionConfig \
+            server.packs.PathPackResources server.packs.PathPackResources\$PathResourcesSupplier server.packs.repository.PackSource \
+            server.packs.repository.PackCompatibility client.resources.ClientPackSource world.item.CreativeModeTab\$Builder; do
+            echo "=== $c"; javap -protected -cp "$CP" "$P.$c" || true
+          done
+          for j in $(echo "$CP" | tr ':' '\n' | grep creative-tab); do unzip -l "$j" | grep -E 'api/.*\.class'; done
+          for c in FabricCreativeModeTab; do javap -cp "$CP" net.fabricmc.fabric.api.creativetab.v1.$c || true; done
