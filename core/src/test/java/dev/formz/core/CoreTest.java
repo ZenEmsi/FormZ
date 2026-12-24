@@ -5,6 +5,7 @@ import dev.formz.core.content.BodyLockConfig;
 import dev.formz.core.content.Box;
 import dev.formz.core.content.ContentDefinition;
 import dev.formz.core.content.DefinitionParser;
+import dev.formz.core.content.SlotAllocator;
 import dev.formz.core.io.Json;
 import dev.formz.core.io.SafePaths;
 import dev.formz.core.model.Mesh;
@@ -246,6 +247,30 @@ public class CoreTest {
         // A second run replaces the folder instead of piling up.
         AssetWriter.write(java.util.List.of(), out);
         assertFalse(Files.exists(assets.resolve("blockstates")));
+    }
+
+    @Test
+    public void slotsArePermanentAndLimited() throws Exception {
+        Path file = temp.getRoot().toPath().resolve("slots.json");
+        SlotAllocator slots = new SlotAllocator(file, 2);
+        var own = java.util.Set.of("a.chair");
+        assertEquals(java.util.List.of("b.three"),
+                slots.assign(java.util.List.of("a.chair", "b.one", "b.two", "b.three"), own));
+        assertEquals("a.chair", slots.registryPath("a.chair"));
+        SlotAllocator again = new SlotAllocator(file, 2);
+        assertEquals("slot_001", again.registryPath("b.two"));
+        assertTrue(again.assign(java.util.List.of("b.two"), own).isEmpty());
+    }
+
+    @Test
+    public void unusedSlotsGetInvisibleAssets() throws Exception {
+        Path out = temp.newFolder().toPath().resolve("generated");
+        var packs = new PackLoader().load(EXAMPLES).packs();
+        AssetWriter.write(packs, out, name -> name.endsWith(".sofa") ? "slot_000" : name,
+                java.util.List.of("slot_000", "slot_001"));
+        Path states = out.resolve("assets/formz/blockstates");
+        assertTrue(Files.readString(states.resolve("slot_000.json")).contains("formz:block/slot_000"));
+        assertTrue(Files.readString(states.resolve("slot_001.json")).contains("minecraft:block/air"));
     }
 
     @Test

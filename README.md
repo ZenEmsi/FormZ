@@ -1,7 +1,11 @@
 # FormZ 0.1.0: engine core
 
 **Early build.** The Fabric mod in `fabric/` loads the packs in `FormZ/pack/` and lets you place their
-furniture and blocks (creative tab "FormZ"). Needs Fabric API. Sitting, items and the editor are not in yet.
+furniture and blocks. Needs Fabric API. Press **K** for the FormZ menu: a tab per pack, and a button
+that reloads the pack folder while you play (singleplayer). Sitting, items and the editor are not in yet.
+
+New content added while playing uses one of 128 spare blocks, recorded in `FormZ/slots.json`; keep that
+file, or those placed blocks lose their content. Its hardness and sound stay at defaults until a restart.
 The engine in `core/` does not depend on Minecraft.
 
 GitHub Actions builds both; the mod JAR is the `formz-mod` artifact of a successful run.

@@ -16,8 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -36,18 +40,29 @@ public final class AssetWriter {
 
     /** Returns warnings. */
     public static List<String> write(List<PackLoader.Pack> packs, Path output) throws FormzException {
+        return write(packs, output, name -> name, List.of());
+    }
+
+    /**
+     * @param registryPath maps {@code packId.contentId} to the registered block that shows it
+     * @param registered   every registered block path; those without content get invisible assets
+     */
+    public static List<String> write(List<PackLoader.Pack> packs, Path output, UnaryOperator<String> registryPath,
+                                     Collection<String> registered) throws FormzException {
         List<String> warnings = new ArrayList<>();
         try {
             delete(output);
             Path assets = Files.createDirectories(output.resolve("assets/formz"));
             JsonObject language = new JsonObject();
+            Set<String> empty = new LinkedHashSet<>(registered);
             for (PackLoader.Pack pack : packs) {
                 for (ContentDefinition d : pack.content()) {
                     if (d instanceof ContentDefinition.Item) continue;
-                    String name = registryName(pack.metadata().id(), d.id());
+                    String name = registryPath.apply(registryName(pack.metadata().id(), d.id()));
+                    empty.remove(name);
                     texture(pack.root(), d, assets.resolve("textures/block/" + name + ".png"));
                     put(assets.resolve("models/block/" + name + ".json"), model(pack.root(), d, name, warnings));
-                    put(assets.resolve("blockstates/" + name + ".json"), blockstate(name));
+                    put(assets.resolve("blockstates/" + name + ".json"), blockstate("formz:block/" + name));
                     JsonObject item = new JsonObject();
                     JsonObject reference = new JsonObject();
                     reference.addProperty("type", "minecraft:model");
@@ -56,6 +71,15 @@ public final class AssetWriter {
                     put(assets.resolve("items/" + name + ".json"), item);
                     language.addProperty("block.formz." + name, d.name());
                 }
+            }
+            for (String name : empty) {
+                put(assets.resolve("blockstates/" + name + ".json"), blockstate("minecraft:block/air"));
+                JsonObject nothing = new JsonObject();
+                nothing.addProperty("type", "minecraft:empty");
+                JsonObject item = new JsonObject();
+                item.add("model", nothing);
+                put(assets.resolve("items/" + name + ".json"), item);
+                language.addProperty("block.formz." + name, "Empty FormZ slot");
             }
             put(assets.resolve("lang/en_us.json"), language);
             return warnings;
@@ -105,11 +129,11 @@ public final class AssetWriter {
         return out;
     }
 
-    private static JsonObject blockstate(String name) {
+    private static JsonObject blockstate(String model) {
         JsonObject variants = new JsonObject();
         for (int turn = 0; turn < FACINGS.length; turn++) {
             JsonObject variant = new JsonObject();
-            variant.addProperty("model", "formz:block/" + name);
+            variant.addProperty("model", model);
             if (turn > 0) variant.addProperty("y", turn * 90);
             variants.add("facing=" + FACINGS[turn], variant);
         }

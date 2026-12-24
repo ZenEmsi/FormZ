@@ -1,0 +1,12 @@
+{
+  "formz.menu.title": "FormZ",
+  "formz.menu.all": "All",
+  "formz.menu.reload": "Reload packs",
+  "formz.menu.reloaded": "%s packs, %s entries, %s errors",
+  "formz.menu.reload_singleplayer": "Reload works in singleplayer only",
+  "formz.menu.creative_only": "Taking items needs Creative mode",
+  "formz.menu.need_world": "Open a world first",
+  "formz.menu.empty": "No furniture or blocks",
+  "key.formz.open_menu": "Open FormZ menu",
+  "key.category.formz.main": "FormZ"
+}

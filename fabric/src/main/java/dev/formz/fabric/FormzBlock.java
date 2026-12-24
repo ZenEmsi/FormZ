@@ -1,6 +1,7 @@
 package dev.formz.fabric;
 
 import dev.formz.core.content.Box;
+import dev.formz.core.content.HeightMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
@@ -23,18 +24,28 @@ import java.util.Map;
 public final class FormzBlock extends HorizontalDirectionalBlock {
     private static final Direction[] TURNS = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
 
-    private final Map<Direction, VoxelShape> outline = new EnumMap<>(Direction.class);
-    private final Map<Direction, VoxelShape> collision = new EnumMap<>(Direction.class);
+    private record Shapes4(Map<Direction, VoxelShape> outline, Map<Direction, VoxelShape> collision) {}
 
-    public FormzBlock(Properties properties, List<Box> collisionBoxes, Box hitbox) {
+    // Replaced on reload, and read by both the client and the server thread.
+    private volatile Shapes4 shapes;
+
+    public FormzBlock(Properties properties) {
         super(properties);
+        update(List.of(), Box.footprint(HeightMode.FULL_BLOCK));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+    }
+
+    /** The block needs {@code dynamicShape()} properties, or Minecraft would cache the old shapes. */
+    public void update(List<Box> collisionBoxes, Box hitbox) {
+        Map<Direction, VoxelShape> outline = new EnumMap<>(Direction.class);
+        Map<Direction, VoxelShape> collision = new EnumMap<>(Direction.class);
         for (int turn = 0; turn < TURNS.length; turn++) {
             outline.put(TURNS[turn], shape(hitbox.rotate(turn)));
             VoxelShape solid = Shapes.empty();
             for (Box box : collisionBoxes) solid = Shapes.or(solid, shape(box.rotate(turn)));
             collision.put(TURNS[turn], solid);
         }
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+        shapes = new Shapes4(outline, collision);
     }
 
     private static VoxelShape shape(Box b) {
@@ -53,12 +64,12 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return outline.get(state.getValue(FACING));
+        return shapes.outline().get(state.getValue(FACING));
     }
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return collision.get(state.getValue(FACING));
+        return shapes.collision().get(state.getValue(FACING));
     }
 
     @Override

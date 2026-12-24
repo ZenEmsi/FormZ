@@ -1,0 +1,12 @@
+{
+  "formz.menu.title": "FormZ",
+  "formz.menu.all": "Semua",
+  "formz.menu.reload": "Muat ulang",
+  "formz.menu.reloaded": "%s pack, %s isi, %s error",
+  "formz.menu.reload_singleplayer": "Muat ulang hanya di singleplayer",
+  "formz.menu.creative_only": "Ambil item butuh mode Creative",
+  "formz.menu.need_world": "Buka dunia dulu",
+  "formz.menu.empty": "Belum ada furnitur/blok",
+  "key.formz.open_menu": "Buka menu FormZ",
+  "key.category.formz.main": "FormZ"
+}

@@ -12,6 +12,16 @@ dependencies {
     implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
 }
 
+// Client game tests live in src/gametest and are not part of the released JAR.
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'formz-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+    }
+}
+
 // The engine is compiled into the mod JAR. Minecraft provides Gson.
 sourceSets.main.java.srcDir '../core/src/main/java'
 
