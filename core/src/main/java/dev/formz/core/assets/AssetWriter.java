@@ -70,9 +70,13 @@ public final class AssetWriter {
                     }
                     String name = blockPath.apply(registryName(pack.metadata().id(), d.id()));
                     empty.remove(name);
-                    texture(pack.root(), d.texture(), assets.resolve("textures/block/" + name + ".png"));
+                    String blockTexture = "minecraft:block/oak_planks";
+                    if (d.texture() != null) {
+                        texture(pack.root(), d.texture(), assets.resolve("textures/block/" + name + ".png"));
+                        blockTexture = "formz:block/" + name;
+                    }
                     put(assets.resolve("models/block/" + name + ".json"),
-                            model(pack.root(), d, "formz:block/" + name, name, warnings));
+                            model(pack.root(), d, blockTexture, name, warnings));
                     put(assets.resolve("blockstates/" + name + ".json"), blockstate("formz:block/" + name));
                     put(assets.resolve("items/" + name + ".json"), itemDefinition("formz:block/" + name));
                     language.addProperty("block.formz." + name, d.name());
@@ -146,10 +150,10 @@ public final class AssetWriter {
         JsonObject textures = new JsonObject();
         textures.addProperty("particle", texture);
         JsonObject out = new JsonObject();
-        JsonObject source = d.model().toLowerCase().endsWith(".json")
+        JsonObject source = d.model() != null && d.model().toLowerCase().endsWith(".json")
                 ? Json.readObject(SafePaths.resolve(root, d.model())) : null;
         if (source == null || !source.has("elements")) {
-            warnings.add(name + ": only Java JSON models can be shown in game yet; showing a plain cube");
+            if (d.model() != null) warnings.add(name + ": only Java JSON models can be shown in game yet; showing a plain cube");
             out.addProperty("parent", "minecraft:block/cube_all");
             textures.addProperty("all", texture);
             out.add("textures", textures);
@@ -177,10 +181,12 @@ public final class AssetWriter {
     private static JsonObject blockstate(String model) {
         JsonObject variants = new JsonObject();
         for (int turn = 0; turn < FACINGS.length; turn++) {
-            JsonObject variant = new JsonObject();
-            variant.addProperty("model", model);
-            if (turn > 0) variant.addProperty("y", turn * 90);
-            variants.add("facing=" + FACINGS[turn], variant);
+            for (int role=0;role<3;role++) {
+                JsonObject variant = new JsonObject();
+                variant.addProperty("model", model);
+                if (turn > 0) variant.addProperty("y", turn * 90);
+                variants.add("facing=" + FACINGS[turn] + ",structure=" + role, variant);
+            }
         }
         JsonObject state = new JsonObject();
         state.add("variants", variants);

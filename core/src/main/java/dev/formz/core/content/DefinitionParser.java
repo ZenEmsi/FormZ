@@ -29,20 +29,64 @@ public final class DefinitionParser {
     }
 
     public static ContentDefinition.Furniture furniture(JsonObject o) throws FormzException {
+        requireVisual(o);
         HeightMode height = height(o);
-        SittingConfig sitting = sitting(Json.object(o, "sitting"));
+        StructureSize size=size(o);
+        SittingConfig sitting = sitting(Json.object(o, "sitting"),size);
         return new ContentDefinition.Furniture(requireId(Json.string(o, "id")), Json.string(o, "name"),
-                Json.string(o, "description", ""), Json.string(o, "model"), Json.string(o, "texture"),
+                Json.string(o, "description", ""), Json.string(o, "model", null), Json.string(o, "texture", null),
                 height, collision(o, height), hitbox(o, height), sitting, bodyLock(o, sitting.enabled()),
-                sound(o, "wood"), actions(o, "on_use"));
+                sound(o, "wood"), actions(o, "on_use"), size, hitboxes(o));
     }
 
     public static ContentDefinition.Block block(JsonObject o) throws FormzException {
+        requireVisual(o);
         HeightMode height = height(o);
+        StructureSize size=size(o);
+        SittingConfig sitting = sitting(Json.object(o, "sitting"),size);
         return new ContentDefinition.Block(requireId(Json.string(o, "id")), Json.string(o, "name"),
-                Json.string(o, "description", ""), Json.string(o, "model"), Json.string(o, "texture"),
+                Json.string(o, "description", ""), Json.string(o, "model", null), Json.string(o, "texture", null),
                 height, collision(o, height), hitbox(o, height),
-                Json.number(o, "hardness", 1.5, -1, 1000), Json.number(o, "resistance", 6, 0, 3_600_000), sound(o, "stone"), actions(o, "on_use"));
+                Json.number(o, "hardness", 1.5, -1, 1000), Json.number(o, "resistance", 6, 0, 3_600_000),
+                sound(o, "stone"), actions(o, "on_use"), sitting, bodyLock(o, sitting.enabled()), size, hitboxes(o));
+    }
+
+    private static void requireVisual(JsonObject o) throws FormzException {
+        if (Json.string(o,"model",null)==null && Json.string(o,"texture",null)==null)
+            throw new FormzException("A block or furniture needs a model or texture");
+    }
+
+    private static StructureSize size(JsonObject o) throws FormzException {
+        JsonObject d=Json.object(o,"dimensions");
+        return new StructureSize(Json.integer(d,"width",1,1,6),Json.integer(d,"height",1,1,6),
+                Json.integer(d,"depth",1,1,6));
+    }
+
+    private static List<HitboxConfig> hitboxes(JsonObject o) throws FormzException {
+        JsonArray array=Json.array(o,"hitboxes");
+        if(array.size()>32) throw new FormzException("At most 32 hitboxes are allowed");
+        List<HitboxConfig> result=new ArrayList<>();
+        Set<String> ids=new java.util.HashSet<>();
+        for(JsonElement e:array) {
+            if(!e.isJsonObject()) throw new FormzException("Each hitbox must be an object");
+            JsonObject h=e.getAsJsonObject();
+            String id=requireId(Json.string(h,"id"));
+            if(!ids.add(id)) throw new FormzException("Duplicate hitbox ID: "+id);
+            HitboxConfig.Kind kind;
+            try { kind=HitboxConfig.Kind.valueOf(Json.string(h,"type")); }
+            catch(IllegalArgumentException invalid) { throw new FormzException("Unknown hitbox type for "+id); }
+            Box b=box(h.get("box"),HeightMode.FULL_BLOCK,"hitbox "+id);
+            double[] offset=h.has("offset")?Json.vector(h.get("offset"),3,"offset"):new double[3];
+            HitboxConfig config=new HitboxConfig(id,kind,b,Json.number(h,"rotation",0,-360,360),
+                    offset[0],offset[1],offset[2],Json.bool(h,"enabled",true));
+            Box bounds=config.bounds();
+            double eps=1e-9;
+            if(bounds.minX() < -eps || bounds.minY() < -eps || bounds.minZ() < -eps
+                    || bounds.maxX()>1+eps || bounds.maxY()>1+eps || bounds.maxZ()>1+eps)
+                throw new FormzException("Rotated hitbox must remain inside its cell: "+id);
+            result.add(config);
+        }
+        return List.copyOf(result);
     }
 
     public static ContentDefinition.Item item(JsonObject o) throws FormzException {
@@ -56,9 +100,14 @@ public final class DefinitionParser {
         if (durability > 0 && stack != 1) {
             throw new FormzException("An item with durability must have max_stack_size 1");
         }
+        JsonObject food=Json.object(o,"food");
+        ItemOptions options=new ItemOptions(Json.bool(o,"fire_resistant",false),Json.bool(o,"glint",false),
+                Json.integer(o,"enchantability",0,0,100),Json.integer(food,"nutrition",0,0,20),
+                Json.number(food,"saturation",0.6,0,20),Json.bool(food,"always_edible",false),
+                Json.number(food,"consume_seconds",1.6,0.1,60),Json.number(o,"mining_speed",0,0,1000));
         return new ContentDefinition.Item(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), model, texture, stack, durability, rarity,
-                Json.integer(o, "cooldown_ticks", 0, 0, 72_000), actions(o, "on_use"), actions(o, "on_attack"));
+                Json.integer(o, "cooldown_ticks", 0, 0, 72_000), actions(o, "on_use"), actions(o, "on_attack"),options);
     }
 
     private static String sound(JsonObject o, String fallback) throws FormzException {
@@ -135,13 +184,45 @@ public final class DefinitionParser {
         return new Box(v[0], v[1], v[2], v[3], v[4], v[5]);
     }
 
-    private static SittingConfig sitting(JsonObject o) throws FormzException {
+    private static SittingConfig sitting(JsonObject o, StructureSize size) throws FormzException {
+        if (o.has("points")) {
+            JsonArray array = Json.array(o, "points");
+            if (array.size() > 8) throw new FormzException("At most 8 sit points are allowed");
+            List<SittingConfig.Position> positions = new ArrayList<>();
+            List<SittingConfig.SeatPoint> points = new ArrayList<>();
+            Set<String> ids = new java.util.HashSet<>();
+            boolean hasDefault = false;
+            for (JsonElement e : array) {
+                if (!e.isJsonObject()) throw new FormzException("Each sit point must be an object");
+                JsonObject p = e.getAsJsonObject();
+                String id = requireId(Json.string(p, "id"));
+                if (!ids.add(id)) throw new FormzException("Duplicate sit point ID: " + id);
+                SittingConfig.Position at = position(p.get("position"),size);
+                Box interaction = new Box(at.x()-.25,at.y()-.25,at.z()-.25,at.x()+.25,at.y()+.25,at.z()+.25);
+                if (p.has("interaction_box")) {
+                    double[] v = Json.vector(p.get("interaction_box"), 6, "interaction_box");
+                    if (v[0]>=v[3] || v[1]>=v[4] || v[2]>=v[5] || v[0]<-1 || v[1]<-1 || v[2]<-1
+                            || v[3]>size.width()+1 || v[4]>size.height()+1 || v[5]>size.depth()+1)
+                        throw new FormzException("Invalid seat interaction_box: " + id);
+                    interaction = new Box(v[0],v[1],v[2],v[3],v[4],v[5]);
+                }
+                boolean preferred = Json.bool(p, "default", false);
+                if (preferred && hasDefault) throw new FormzException("Only one default seat is allowed");
+                hasDefault |= preferred;
+                points.add(new SittingConfig.SeatPoint(id, Json.string(p,"name",id), at, interaction,
+                        Json.number(p,"rotation",0,-360,360), Json.number(p,"range",3,0.1,16),
+                        Json.bool(p,"enabled",true), Json.integer(p,"occupancy_limit",1,1,8),
+                        Json.integer(p,"priority",0,-1000,1000), preferred));
+                positions.add(at);
+            }
+            return new SittingConfig(Json.bool(o,"enabled",false), positions, 0, points);
+        }
         if (!Json.bool(o, "enabled", false)) return SittingConfig.DISABLED;
         List<SittingConfig.Position> positions = new ArrayList<>();
         if (o.has("positions")) {
-            for (JsonElement e : Json.array(o, "positions")) positions.add(position(e));
+            for (JsonElement e : Json.array(o, "positions")) positions.add(position(e,size));
         } else if (o.has("position")) {
-            positions.add(position(o.get("position")));
+            positions.add(position(o.get("position"),size));
         } else {
             positions.add(new SittingConfig.Position(0.5, Json.number(o, "height", 0.5, 0, 1.5), 0.5));
         }
@@ -156,10 +237,10 @@ public final class DefinitionParser {
         return new SittingConfig(true, positions.subList(0, max), Json.number(o, "rotation", 0, -360, 360));
     }
 
-    private static SittingConfig.Position position(JsonElement element) throws FormzException {
+    private static SittingConfig.Position position(JsonElement element, StructureSize size) throws FormzException {
         double[] v = Json.vector(element, 3, "position");
-        if (v[0] < 0 || v[0] > 1 || v[2] < 0 || v[2] > 1 || v[1] < 0 || v[1] > 1.5) {
-            throw new FormzException("Seat positions need x and z in 0..1 and y in 0..1.5");
+        if (v[0] < 0 || v[0] > size.width() || v[2] < 0 || v[2] > size.depth() || v[1] < 0 || v[1] > size.height()+.5) {
+            throw new FormzException("Seat position must be inside the structure");
         }
         return new SittingConfig.Position(v[0], v[1], v[2]);
     }

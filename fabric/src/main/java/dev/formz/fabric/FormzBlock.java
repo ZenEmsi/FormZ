@@ -2,9 +2,13 @@ package dev.formz.fabric;
 
 import dev.formz.core.content.Action;
 import dev.formz.core.content.Box;
+import dev.formz.core.content.BodyLockConfig;
 import dev.formz.core.content.ContentDefinition;
 import dev.formz.core.content.HeightMode;
 import dev.formz.core.content.SittingConfig;
+import dev.formz.core.content.StructureSize;
+import dev.formz.core.content.HitboxConfig;
+import dev.formz.core.sitting.SeatSelector;
 import dev.formz.fabric.api.FormzApi;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,6 +21,11 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,10 +44,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** A placeable piece of furniture or decoration, facing the player who placed it. */
-public final class FormzBlock extends HorizontalDirectionalBlock {
+public final class FormzBlock extends HorizontalDirectionalBlock implements EntityBlock {
+    public static final IntegerProperty STRUCTURE=IntegerProperty.create("structure",0,2);
     private static final Direction[] TURNS = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
 
-    private record Shapes4(Map<Direction, VoxelShape> outline, Map<Direction, VoxelShape> collision) {}
+    private record Shapes4(Map<Direction, VoxelShape> outline, Map<Direction, VoxelShape> collision,
+                           Map<Direction, VoxelShape> interaction) {}
 
     // Replaced on reload, and read by both the client and the server thread.
     private volatile Shapes4 shapes;
@@ -48,20 +59,36 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
     public FormzBlock(Properties properties) {
         super(properties);
         update(List.of(), Box.footprint(HeightMode.FULL_BLOCK));
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(STRUCTURE,0));
     }
 
     /** The block needs {@code dynamicShape()} properties, or Minecraft would cache the old shapes. */
     public void update(List<Box> collisionBoxes, Box hitbox) {
+        update(collisionBoxes,hitbox,List.of());
+    }
+    public void update(List<Box> collisionBoxes, Box hitbox, List<HitboxConfig> boxes) {
         Map<Direction, VoxelShape> outline = new EnumMap<>(Direction.class);
         Map<Direction, VoxelShape> collision = new EnumMap<>(Direction.class);
+        Map<Direction, VoxelShape> interaction = new EnumMap<>(Direction.class);
         for (int turn = 0; turn < TURNS.length; turn++) {
-            outline.put(TURNS[turn], shape(hitbox.rotate(turn)));
+            outline.put(TURNS[turn], configured(boxes,HitboxConfig.Kind.SELECTION,turn,shape(hitbox.rotate(turn))));
             VoxelShape solid = Shapes.empty();
             for (Box box : collisionBoxes) solid = Shapes.or(solid, shape(box.rotate(turn)));
-            collision.put(TURNS[turn], solid);
+            collision.put(TURNS[turn], configured(boxes,HitboxConfig.Kind.COLLISION,turn,solid));
+            interaction.put(TURNS[turn],configured(boxes,HitboxConfig.Kind.INTERACTION,turn,Shapes.empty()));
         }
-        shapes = new Shapes4(outline, collision);
+        shapes = new Shapes4(outline, collision, interaction);
+    }
+    private static VoxelShape configured(List<HitboxConfig> boxes,HitboxConfig.Kind kind,int turn,VoxelShape fallback) {
+        if(boxes.stream().noneMatch(b->b.kind()==kind)) return fallback;
+        VoxelShape result=Shapes.empty();
+        for(var b:boxes) if(b.kind()==kind && b.enabled()) {
+            Box v=b.bounds();
+            Box clamped=new Box(Math.max(0,v.minX()),Math.max(0,v.minY()),Math.max(0,v.minZ()),
+                    Math.min(1,v.maxX()),Math.min(1,v.maxY()),Math.min(1,v.maxZ()));
+            result=Shapes.or(result,shape(clamped.rotate(turn)));
+        }
+        return result;
     }
 
     private static VoxelShape shape(Box b) {
@@ -71,6 +98,21 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
     void content(String contentKey, ContentDefinition definition) {
         key = contentKey;
         content = definition;
+    }
+
+    StructureSize size() {
+        return switch(content) {
+            case ContentDefinition.Furniture f -> f.size();
+            case ContentDefinition.Block b -> b.size();
+            case null, default -> StructureSize.SINGLE;
+        };
+    }
+    @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return state.getValue(STRUCTURE)==0 ? null : new FormzStructureEntity(pos,state);
+    }
+    @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
+        if(level.isClientSide() || state.getValue(STRUCTURE)==0 || type!=FormzContent.structureType()) return null;
+        return (l,p,s,e)-> { if(e instanceof FormzStructureEntity structure) FormzStructureEntity.tick(l,p,s,structure); };
     }
 
     @Override
@@ -103,14 +145,25 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
         ContentDefinition definition = content;
         String contentKey = key;
         if (definition == null || player.isSpectator()) return InteractionResult.PASS;
-        boolean sittable = definition instanceof ContentDefinition.Furniture f && f.sitting().enabled();
+        SittingConfig sitting = definition instanceof ContentDefinition.Furniture f ? f.sitting()
+                : definition instanceof ContentDefinition.Block b ? b.sitting() : SittingConfig.DISABLED;
+        BodyLockConfig lock = definition instanceof ContentDefinition.Furniture f ? f.bodyLock()
+                : definition instanceof ContentDefinition.Block b ? b.bodyLock() : BodyLockConfig.DEFAULT;
+        boolean sittable = sitting.enabled();
         List<Action> actions = definition instanceof ContentDefinition.Furniture f ? f.onUse()
                 : definition instanceof ContentDefinition.Block b ? b.onUse() : List.of();
         if (!sittable && actions.isEmpty() && !FormzApi.hasCallbacks(FormzApi.Trigger.USE, contentKey)) {
             return InteractionResult.PASS;
         }
         if (player instanceof ServerPlayer server) {
-            if (sittable && sit((ContentDefinition.Furniture) definition, state, (ServerLevel) level, pos, server)) {
+            BlockPos origin=pos;
+            BlockState originState=state;
+            if(state.getValue(STRUCTURE)==2 && level.getBlockEntity(pos) instanceof FormzStructureEntity part
+                    && part.validAnchor(level)) {
+                origin=part.anchor(); originState=level.getBlockState(origin);
+            }
+            if (sittable && originState.is(this) && originState.getValue(STRUCTURE)!=2
+                    && sit(sitting, lock, originState, (ServerLevel) level, origin, server, hit)) {
                 return InteractionResult.SUCCESS;
             }
             FormzActions.run(FormzApi.Trigger.USE, server, contentKey, actions);
@@ -118,22 +171,42 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
         return InteractionResult.SUCCESS;
     }
 
-    private boolean sit(ContentDefinition.Furniture furniture, BlockState state, ServerLevel level, BlockPos pos,
-                        ServerPlayer player) {
+    private boolean sit(SittingConfig sitting, BodyLockConfig lock, BlockState state, ServerLevel level, BlockPos pos,
+                        ServerPlayer player, BlockHitResult hit) {
         if (player.isPassenger()) return false;
-        Set<Integer> taken = level.getEntitiesOfClass(FormzSeat.class, new AABB(pos).inflate(1),
+        Map<Integer, Long> taken = level.getEntitiesOfClass(FormzSeat.class, new AABB(pos).inflate(8),
                         seat -> pos.equals(seat.furniturePos()) && !seat.getPassengers().isEmpty())
-                .stream().map(FormzSeat::index).collect(Collectors.toSet());
-        SittingConfig sitting = furniture.sitting();
+                .stream().collect(Collectors.groupingBy(FormzSeat::index, Collectors.counting()));
+        Map<Integer, Integer> counts = new java.util.HashMap<>();
+        taken.forEach((i, n) -> counts.put(i, n.intValue()));
         Direction facing = state.getValue(FACING);
-        for (int i = 0; i < sitting.maxOccupants(); i++) {
-            if (taken.contains(i)) continue;
-            SittingConfig.Position p = sitting.positions().get(i);
+        double hx = hit.getLocation().x-pos.getX(), hy = hit.getLocation().y-pos.getY(), hz = hit.getLocation().z-pos.getZ();
+        int clicked = -1;
+        double nearest = Double.POSITIVE_INFINITY;
+        for (int n=0;n<sitting.points().size();n++) {
+            Box b = sitting.points().get(n).interactionBox().rotate(turns(facing));
+            if (hx>=b.minX() && hx<=b.maxX() && hy>=b.minY() && hy<=b.maxY() && hz>=b.minZ() && hz<=b.maxZ()) {
+                double distance = Math.pow(hx-(b.minX()+b.maxX())/2,2)
+                        + Math.pow(hy-(b.minY()+b.maxY())/2,2) + Math.pow(hz-(b.minZ()+b.maxZ())/2,2);
+                if (distance < nearest) { nearest = distance; clicked = n; }
+            }
+        }
+        int i = SeatSelector.select(sitting.points(), clicked, counts, n -> {
+            var point = sitting.points().get(n);
+            var p = point.position();
+            Box at = new Box(p.x(),p.y(),p.z(),p.x(),p.y(),p.z()).rotate(turns(facing));
+            double dx=player.getX()-pos.getX()-at.minX(), dy=player.getY()-pos.getY()-at.minY();
+            double dz=player.getZ()-pos.getZ()-at.minZ();
+            return dx*dx+dy*dy+dz*dz <= point.range()*point.range();
+        });
+        if (i >= 0) {
+            var point = sitting.points().get(i);
+            SittingConfig.Position p = point.position();
             // Positions are written for a north-facing model, like collision boxes.
             Box at = new Box(p.x(), p.y(), p.z(), p.x(), p.y(), p.z()).rotate(turns(facing));
             FormzSeat seat = new FormzSeat(FormzContent.seatType(), level);
             seat.setPos(pos.getX() + at.minX(), pos.getY() + at.minY(), pos.getZ() + at.minZ());
-            seat.setup(this, pos, facing, i, facing.toYRot() + (float) sitting.rotation(), furniture.bodyLock());
+            seat.setup(this, pos, facing, i, facing.toYRot() + (float) point.rotation(), lock);
             level.addFreshEntity(seat);
             if (player.startRiding(seat)) return true;
             seat.discard();
@@ -149,12 +222,13 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING);
+        builder.add(FACING,STRUCTURE);
     }
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
-        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
+        return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite())
+                .setValue(STRUCTURE,size().multi()?1:0);
     }
 
     @Override
@@ -165,6 +239,9 @@ public final class FormzBlock extends HorizontalDirectionalBlock {
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return shapes.collision().get(state.getValue(FACING));
+    }
+    @Override protected VoxelShape getInteractionShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return shapes.interaction().get(state.getValue(FACING));
     }
 
     @Override

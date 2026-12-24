@@ -28,6 +28,7 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import org.slf4j.Logger;
@@ -69,6 +70,7 @@ public final class FormzContent {
     private static SlotAllocator slots;
     private static SlotAllocator itemSlots;
     private static EntityType<FormzSeat> seatType;
+    private static BlockEntityType<FormzStructureEntity> structureType;
     private static Path packDirectory;
 
     private FormzContent() {}
@@ -78,6 +80,7 @@ public final class FormzContent {
     public static List<String> loadWarnings() { return loadWarnings; }
     public static Path packDirectory() { return packDirectory; }
     public static EntityType<FormzSeat> seatType() { return seatType; }
+    public static BlockEntityType<FormzStructureEntity> structureType() { return structureType; }
 
     static void start(Path packs) throws FormzException {
         packDirectory = packs;
@@ -92,6 +95,9 @@ public final class FormzContent {
             else { OWN_NAMES.add(name); register(name, definition); }
         });
         for (int i = 0; i < SLOTS; i++) register(slots.slotName(i), bySlot.get(slots.slotName(i)));
+        structureType = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE,
+                Identifier.fromNamespaceAndPath("formz", "structure"),
+                new BlockEntityType<>(FormzStructureEntity::new, java.util.Set.copyOf(BLOCKS.values())));
         Map<String, ContentDefinition.Item> items = items(result);
         Map<String, ContentDefinition.Item> itemsBySlot = new LinkedHashMap<>();
         items.forEach((name, definition) -> {
@@ -174,8 +180,8 @@ public final class FormzContent {
         BLOCKS.forEach((path, block) -> {
             block.content(keys.get(path), byPath.get(path));
             switch (byPath.get(path)) {
-                case ContentDefinition.Furniture f -> block.update(f.collision(), f.hitbox());
-                case ContentDefinition.Block b -> block.update(b.collision(), b.hitbox());
+                case ContentDefinition.Furniture f -> block.update(f.collision(), f.hitbox(), f.hitboxes());
+                case ContentDefinition.Block b -> block.update(b.collision(), b.hitbox(), b.hitboxes());
                 case null, default -> block.update(List.<Box>of(), Box.footprint(HeightMode.FULL_BLOCK));
             }
         });
@@ -214,6 +220,7 @@ public final class FormzContent {
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("formz", path));
         Item.Properties properties = new Item.Properties().setId(key);
         if (definition != null) {
+            FormzItem.configure(properties,definition);
             properties.rarity(FormzItem.rarity(definition));
             if (definition.durability() > 0) properties.durability(definition.durability());
             else properties.stacksTo(definition.maxStackSize());
@@ -261,7 +268,7 @@ public final class FormzContent {
         FormzBlock block = Registry.register(BuiltInRegistries.BLOCK, blockKey, new FormzBlock(properties));
         ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, id);
         ITEMS.put(path, Registry.register(BuiltInRegistries.ITEM, itemKey,
-                new BlockItem(block, new Item.Properties().setId(itemKey).useBlockDescriptionPrefix())));
+                new FormzBlockItem(block, new Item.Properties().setId(itemKey).useBlockDescriptionPrefix())));
         BLOCKS.put(path, block);
     }
 }

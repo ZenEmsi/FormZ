@@ -71,6 +71,8 @@ public final class FormzScreen extends Screen {
         search.setHint(Component.translatable("formz.menu.search_hint"));
         search.setResponder(value -> { scroll = 0; selected = null; });
         addRenderableWidget(search);
+        addRenderableWidget(Button.builder(Component.literal("FormZ Studio"), b -> minecraft.gui.setScreen(new StudioScreen()))
+                .bounds(left() + 6, top() + HEIGHT - 46, LEFT_WIDTH - 12, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("formz.menu.reload"), b -> reload())
                 .bounds(left() + 6, top() + HEIGHT - 24, LEFT_WIDTH - 12, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("formz.menu.favorite"), b -> toggleFavorite())

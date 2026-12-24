@@ -31,8 +31,13 @@ public final class SafePaths {
         }
         try {
             // A symbolic link inside a pack must not point outside it.
-            if (Files.exists(result) && !result.toRealPath().startsWith(base.toRealPath())) {
-                throw new FormzException("Link leaves the pack: " + relative);
+            if (Files.exists(base)) {
+                Path realBase = base.toRealPath();
+                Path existing = result;
+                while (!Files.exists(existing, java.nio.file.LinkOption.NOFOLLOW_LINKS) && !existing.equals(base))
+                    existing = existing.getParent();
+                if (!existing.toRealPath().startsWith(realBase))
+                    throw new FormzException("Link leaves the pack: " + relative);
             }
         } catch (IOException e) {
             throw new FormzException("Cannot read path: " + relative, e);
