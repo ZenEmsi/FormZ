@@ -124,6 +124,7 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitTicks(5);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Model Workspace")),
                     "Model workspace did not open");
+            context.takeScreenshot("9_model_workspace");
             studioButton(context,"+ Cube",false);
             studioButton(context,"UV",false);
             studioButton(context,"Face:",true);

@@ -64,7 +64,7 @@ final class ModelWorkspace extends Screen {
     private int vh(){return Math.max(24,height-82);}
     private int rx(){return width-right();}
     private int panelWidth(){return right()-12;}
-    private int listY(){return vy()+(height>=300?100:20);}
+    private int listY(){return vy()+(height>=300?100:height>=200?72:20);}
     private record Entry(String label,int index,int depth,String group) {}
     private void outline(JsonArray nodes,int depth,Map<String,Integer> cubes,Map<String,JsonObject> groups,
                          Set<String> seen,List<Entry> entries) {
@@ -216,10 +216,11 @@ final class ModelWorkspace extends Screen {
                 inputs[r][a]=b;addRenderableWidget(b);
             }
             button("Apply transform",rx()+6,vy()+121,panelWidth(),false,this::applyTransform);
-            button("Duplicate",rx()+6,vy()+144,panelWidth(),false,()->{
+            int half=(panelWidth()-3)/2;
+            button("Copy",rx()+6,vy()+144,half,false,()->{
                 JsonObject next=history.current();try{selected=document.duplicate(next,selected);mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
-            button("Delete cube",rx()+6,vy()+167,panelWidth(),false,()->{
+            button("Delete",rx()+9+half,vy()+144,half,false,()->{
                 JsonObject next=history.current();try{document.remove(next,selected);selected=-1;mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
         } catch(FormzException e){message=e.getMessage();}
@@ -337,7 +338,7 @@ final class ModelWorkspace extends Screen {
         for(int i=0;i<=n;i++){int a=(int)Math.round(x+(ex-x)*i/n),b=(int)Math.round(y+(ey-y)*i/n);g.fill(a,b,a+2,b+2,color);}
     }
     private void drawTexture(GuiGraphicsExtractor g) {
-        int x=5,y=vy()+18,side=Math.min(64,left()-10);
+        int x=5,y=vy()+18,side=Math.min(height>=300?64:40,left()-10);
         g.text(font,"UV / Texture",5,vy()+5,0xFF9CAEBF,false);
         for(int j=0;j<side;j+=8)for(int i=0;i<side;i+=8)
             g.fill(x+i,y+j,x+Math.min(side,i+8),y+Math.min(side,j+8),
@@ -353,7 +354,7 @@ final class ModelWorkspace extends Screen {
             }
             Minecraft.getInstance().getTextureManager().register(textureId,uvTexture);uvTexture.upload();
         }
-        g.blit(textureId,x,y,side,side,0,1,0,1);
+        g.blit(textureId,x,y,x+side,y+side,0,1,0,1);
         if(uvMode && selected>=0)try {
             var root=history.current();var faces=document.faces(root,selected);
             if(faces.isEmpty())return;
@@ -370,7 +371,7 @@ final class ModelWorkspace extends Screen {
         g.fill(0,50,left()+2,height-25,0xFF20262D);
         g.fill(rx()-2,50,width,height-25,0xFF20262D);
         if(width>240)g.text(font,font.plainSubstrByWidth("FormZ / Model Editor",width-218),166,10,0xFFCDD9E5,false);
-        if(height>=300)drawTexture(g);
+        if(height>=200)drawTexture(g);
         g.text(font,"OUTLINER",5,listY()-13,0xFF9CAEBF,false);
         g.text(font,uvMode?"FACE UV":"TRANSFORM",rx()+6,vy()+5,0xFF9CAEBF,false);
         if(selected>=0 && !uvMode) {
@@ -394,7 +395,7 @@ final class ModelWorkspace extends Screen {
             g.disableScissor();
         }
         String status=message.isEmpty()?"L-drag empty: orbit | R-drag: pan | Wheel: zoom | G/S/R: tools":message;
-        g.text(font,font.plainSubstrByWidth(status,width-12),6,height-17,message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
+        g.text(font,font.plainSubstrByWidth(status,Math.max(1,vw()-8)),vx()+4,height-17,message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
         if(confirmDiscard)g.text(font,"Press Back again to discard changes.",6,height-28,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);
     }

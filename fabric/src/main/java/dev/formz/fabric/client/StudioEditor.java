@@ -1476,7 +1476,7 @@ final class StudioEditor extends Screen {
         String help=tool==Tool.ADD_SEAT?"Click to place a seat":tool==Tool.SEATS?
                 "Drag seats · Shift to raise":"Drag to orbit · Right-drag to pan · Scroll to zoom";
         if(tool==Tool.BOXES) help="Drag handles · Shift-drag for height";
-        g.text(font,font.plainSubstrByWidth(help,split()-12),6,31,0xFFB9C8C1,false);
+        g.text(font,font.plainSubstrByWidth(help,Math.max(1,split()-92)),6,31,0xFFB9C8C1,false);
         String status = invalid.isEmpty() ? message : invalid.values().iterator().next();
         if(status.isBlank() && (mode!=Mode.BASIC || step>=2)) {
             String error=validateDraft();
