@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "name": "FormZ",
   "description": "Custom furniture, block and item framework. Early build: loads and checks content packs only.",
+  "icon": "assets/formz/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.formz.fabric.FormzMod"]
