@@ -17,14 +17,8 @@ jobs:
         run: |
           CP=$(gradle -q printClasspath | grep '^CP=' | cut -c4-)
           P=net.minecraft
-          for c in world.level.block.Block world.level.block.state.BlockBehaviour world.level.block.state.BlockBehaviour\$Properties \
-            world.level.block.HorizontalDirectionalBlock world.item.context.BlockPlaceContext world.phys.shapes.Shapes world.item.BlockItem \
-            world.item.Item\$Properties core.Registry resources.Identifier resources.ResourceKey world.item.Rarity \
-            server.packs.repository.PackRepository server.packs.repository.Pack server.packs.repository.Pack\$Metadata \
-            server.packs.repository.Pack\$ResourcesSupplier server.packs.PackLocationInfo server.packs.PackSelectionConfig \
-            server.packs.PathPackResources server.packs.PathPackResources\$PathResourcesSupplier server.packs.repository.PackSource \
-            server.packs.repository.PackCompatibility client.resources.ClientPackSource world.item.CreativeModeTab\$Builder; do
-            echo "=== $c"; javap -protected -cp "$CP" "$P.$c" || true
+          for c in server.packs.repository.PackRepository server.packs.repository.Pack\$Position client.Minecraft; do
+            echo "=== $c"; javap -p -cp "$CP" "$P.$c" | grep -vE 'lambda\$' | grep -E 'sources|discoverAvailable|available|TOP|BOTTOM|resourcePackRepository' || true
           done
-          for j in $(echo "$CP" | tr ':' '\n' | grep creative-tab); do unzip -l "$j" | grep -E 'api/.*\.class'; done
-          for c in FabricCreativeModeTab; do javap -cp "$CP" net.fabricmc.fabric.api.creativetab.v1.$c || true; done
+          echo "=== drops"; javap -p -cp "$CP" $P.world.level.block.state.BlockBehaviour | grep -E ' getDrops| getShape\(| getCollisionShape| getOcclusionShape| propagatesSkylightDown'
+          echo "=== sound"; javap -cp "$CP" $P.world.level.block.SoundType | grep -E ' (WOOD|STONE);'
