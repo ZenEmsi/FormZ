@@ -186,6 +186,7 @@ public class FormzClientTest implements FabricClientGameTest {
             FormzScreen screen = (FormzScreen) client.gui.screen();
             int[] at = screen.cellCenter(cell);
             screen.mouseClicked(new MouseButtonEvent(at[0], at[1], new MouseButtonInfo(0, 0)), false);
+            screen.mouseClicked(new MouseButtonEvent(at[0], at[1], new MouseButtonInfo(0, 0)), true);
         });
     }
 

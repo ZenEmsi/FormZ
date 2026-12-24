@@ -27,5 +27,6 @@
     "formz.menu.inventory":  "Inventaris",
     "formz.menu.inventory_full":  "Inventaris penuh",
     "formz.menu.added_to_inventory":  "Ditambahkan ke inventaris",
-    "formz.menu.not_placeable":  "Konten ini hanya pratinjau dan belum dapat ditempatkan"
+    "formz.menu.not_placeable":  "Konten ini hanya pratinjau dan belum dapat ditempatkan",
+    "formz.menu.double_click_hint":  "Klik dua kali untuk mengambil satu stack"
 }
