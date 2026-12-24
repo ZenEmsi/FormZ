@@ -23,8 +23,8 @@ import java.util.Set;
 
 /** Dedicated FormZ content browser. Its list is independent of vanilla Creative Inventory tabs. */
 public final class FormzScreen extends Screen {
-    private static final int COLUMNS = 8, ROWS = 5, CELL = 20;
-    private static final int LEFT_WIDTH = 92, INFO_WIDTH = 132, WIDTH = LEFT_WIDTH + COLUMNS * CELL + INFO_WIDTH + 24, HEIGHT = 282;
+    private static final int COLUMNS = 9, ROWS = 4, CELL = 22, SLOT_SIZE = 20;
+    private static final int LEFT_WIDTH = 106, INFO_WIDTH = 142, WIDTH = LEFT_WIDTH + COLUMNS * CELL + INFO_WIDTH + 34, HEIGHT = 286;
     private static final int PANEL = 0xF0202830, BORDER = 0xFF6C7A8A, SLOT = 0xFF39434F, HOVER = 0xFF66788C;
     private static final int TEXT = 0xFFFFFFFF, MUTED = 0xFFB8C2CC, ACCENT = 0xFF91D7FF;
     private static final Set<String> FAVORITES = new LinkedHashSet<>();
@@ -44,7 +44,7 @@ public final class FormzScreen extends Screen {
     private int gridX() { return left() + LEFT_WIDTH + 6; }
     private int gridY() { return top() + 31; }
     private int infoX() { return gridX() + COLUMNS * CELL + 8; }
-    private int inventoryY() { return gridY() + ROWS * CELL + 12; }
+    private int inventoryY() { return gridY() + ROWS * CELL + 20; }
 
     /** Compatibility helper used by client game tests and integrations. */
     public int[] cellCenter(int index) {
@@ -60,7 +60,7 @@ public final class FormzScreen extends Screen {
         selected = null;
     }
     @Override protected void init() {
-        search = new EditBox(font, left() + 62, top() + 7, 120, 18, Component.translatable("formz.menu.search"));
+        search = new EditBox(font, left() + LEFT_WIDTH + 8, top() + 7, 150, 18, Component.translatable("formz.menu.search"));
         search.setHint(Component.translatable("formz.menu.search_hint"));
         search.setResponder(value -> { scroll = 0; selected = null; });
         addRenderableWidget(search);
@@ -124,7 +124,7 @@ public final class FormzScreen extends Screen {
         String[] labels = {"All", "Furniture", "Blocks", "Items", "Packs", "Favorites"};
         Filter[] filters = Filter.values();
         for (int i = 0; i < filters.length; i++) {
-            int ty = y + 34 + i * 20;
+            int ty = y + 36 + i * 21;
             boolean active = filter == filters[i];
             graphics.fill(x + 5, ty, x + LEFT_WIDTH - 5, ty + 17, active ? HOVER : SLOT);
             graphics.text(font, Component.translatable("formz.menu.tab." + labels[i].toLowerCase(Locale.ROOT)), x + 10, ty + 5, active ? TEXT : MUTED);
@@ -144,9 +144,9 @@ public final class FormzScreen extends Screen {
         scroll = Math.max(0, Math.min(scroll, max));
         FormzContent.Entry hovered = null;
         for (int cell = 0; cell < COLUMNS * ROWS && !(filter == Filter.PACKS && pack.isEmpty()); cell++) {
-            int cx = gridX() + cell % COLUMNS * CELL, cy = gridY() + cell / COLUMNS * CELL;
+            int cx = gridX() + 1 + cell % COLUMNS * CELL, cy = gridY() + 1 + cell / COLUMNS * CELL;
             boolean over = inside(mouseX, mouseY, cx, cy, CELL, CELL);
-            graphics.fill(cx, cy, cx + CELL - 1, cy + CELL - 1, over ? HOVER : SLOT);
+            graphics.fill(cx, cy, cx + SLOT_SIZE, cy + SLOT_SIZE, over ? HOVER : SLOT);
             int index = scroll * COLUMNS + cell;
             if (index < entries.size()) {
                 FormzContent.Entry entry = entries.get(index);
@@ -175,19 +175,19 @@ public final class FormzScreen extends Screen {
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 int slot = 9 + row * 9 + col;
-                drawInventorySlot(graphics, inventory.getItem(slot), x + col * CELL, y + row * CELL);
+                drawInventorySlot(graphics, inventory.getItem(slot), x + 1 + col * CELL, y + row * CELL);
             }
         }
         int hotbarY = y + 3 * CELL + 6;
         for (int col = 0; col < 9; col++) {
-            drawInventorySlot(graphics, inventory.getItem(col), x + col * CELL, hotbarY);
+            drawInventorySlot(graphics, inventory.getItem(col), x + 1 + col * CELL, hotbarY);
         }
     }
 
     private void drawInventorySlot(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y) {
-        boolean selectedSlot = minecraft.player != null && x == gridX() + minecraft.player.getInventory().getSelectedSlot() * CELL
+        boolean selectedSlot = minecraft.player != null && x == gridX() + 1 + minecraft.player.getInventory().getSelectedSlot() * CELL
                 && y == inventoryY() + 3 * CELL + 6;
-        graphics.fill(x, y, x + CELL - 1, y + CELL - 1, selectedSlot ? HOVER : SLOT);
+        graphics.fill(x, y, x + SLOT_SIZE, y + SLOT_SIZE, selectedSlot ? HOVER : SLOT);
         if (!stack.isEmpty()) {
             graphics.item(stack, x + 2, y + 2);
             graphics.itemDecorations(font, stack, x + 2, y + 2);
@@ -215,7 +215,7 @@ public final class FormzScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y(); int x = left(), y = top();
-        for (int i = 0; i < Filter.values().length; i++) if (inside(mx, my, x + 5, y + 34 + i * 20, LEFT_WIDTH - 10, 17)) {
+        for (int i = 0; i < Filter.values().length; i++) if (inside(mx, my, x + 6, y + 36 + i * 21, LEFT_WIDTH - 12, 18)) {
             filter = Filter.values()[i]; pack = ""; scroll = 0; selected = null; return true;
         }
         if (filter == Filter.PACKS && pack.isEmpty() && inside(mx, my, gridX(), gridY(), COLUMNS * CELL, ROWS * CELL)) {
@@ -227,7 +227,13 @@ public final class FormzScreen extends Screen {
         if (inside(mx, my, gridX(), gridY(), COLUMNS * CELL, ROWS * CELL)) {
             int cell = (int)(my - gridY()) / CELL * COLUMNS + (int)(mx - gridX()) / CELL;
             List<FormzContent.Entry> entries = shown(); int index = scroll * COLUMNS + cell;
-            if (index < entries.size()) { selected = entries.get(index); if (event.button() == 0 && selected.placeable()) give(new ItemStack(selected.item())); }
+            if (index < entries.size()) {
+                selected = entries.get(index);
+                if (event.button() == 0) {
+                    if (selected.placeable()) give(new ItemStack(selected.item()));
+                    else setStatus(Component.translatable("formz.menu.not_placeable"));
+                }
+            }
             return true;
         }
         return super.mouseClicked(event, doubleClick);

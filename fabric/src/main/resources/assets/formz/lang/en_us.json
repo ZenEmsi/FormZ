@@ -26,5 +26,6 @@
     "key.category.formz.main":  "FormZ",
     "formz.menu.inventory":  "Inventory",
     "formz.menu.inventory_full":  "Inventory is full",
-    "formz.menu.added_to_inventory":  "Added to inventory"
+    "formz.menu.added_to_inventory":  "Added to inventory",
+    "formz.menu.not_placeable":  "This content is preview-only and cannot be placed yet"
 }

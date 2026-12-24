@@ -26,5 +26,6 @@
     "key.category.formz.main":  "FormZ",
     "formz.menu.inventory":  "Inventaris",
     "formz.menu.inventory_full":  "Inventaris penuh",
-    "formz.menu.added_to_inventory":  "Ditambahkan ke inventaris"
+    "formz.menu.added_to_inventory":  "Ditambahkan ke inventaris",
+    "formz.menu.not_placeable":  "Konten ini hanya pratinjau dan belum dapat ditempatkan"
 }
