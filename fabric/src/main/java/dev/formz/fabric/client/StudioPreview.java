@@ -45,7 +45,8 @@ final class StudioPreview implements AutoCloseable {
             texture.upload();
             revision=next;
         }
-        g.blit(id,x,y,width,height,0,0,1,1);
+        // GuiGraphicsExtractor takes u0, u1, v0, v1.
+        g.blit(id,x,y,width,height,0,1,0,1);
     }
     PreviewRenderer.View view() { return view; }
     @Override public void close() {

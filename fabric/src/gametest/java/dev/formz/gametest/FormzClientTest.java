@@ -89,6 +89,8 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitTicks(5);
             studioButton(context,"Studio Test",true);
             studioButton(context,"Edit",false);
+            context.waitTicks(10);
+            context.takeScreenshot("8_studio_preview");
             studioButton(context,"Next",false);
             studioButton(context,"Next",false);
             studioButton(context,"Custom Size",true);
