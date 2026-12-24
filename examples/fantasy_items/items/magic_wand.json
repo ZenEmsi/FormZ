@@ -1,0 +1,9 @@
+{
+  "id": "magic_wand",
+  "name": "Magic Wand",
+  "model": "models/magic_wand.json",
+  "texture": "textures/magic_wand.png",
+  "max_stack_size": 1,
+  "rarity": "rare",
+  "cooldown_ticks": 40
+}

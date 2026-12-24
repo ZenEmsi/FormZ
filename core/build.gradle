@@ -1,0 +1,38 @@
+plugins {
+    id 'java-library'
+}
+
+group = 'dev.formz'
+version = '0.1.0'
+
+// -PlocalLibs=<dir> builds offline against jars already on disk.
+repositories {
+    if (!project.hasProperty('localLibs')) mavenCentral()
+}
+
+dependencies {
+    if (project.hasProperty('localLibs')) {
+        compileOnly fileTree(localLibs) { include 'gson-*.jar' }
+        testImplementation fileTree(localLibs) { include 'gson-*.jar', 'junit-4*.jar', 'hamcrest-core-*.jar' }
+    } else {
+        // Minecraft already ships Gson.
+        compileOnly 'com.google.code.gson:gson:2.10'
+        testImplementation 'com.google.code.gson:gson:2.10'
+        testImplementation 'junit:junit:4.13.2'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all']
+}
+
+test {
+    systemProperty 'formz.examples', file('../examples').absolutePath
+    testLogging { events 'failed'; exceptionFormat 'full' }
+}
+
+jar {
+    manifest { attributes 'Main-Class': 'dev.formz.core.Cli' }
+}

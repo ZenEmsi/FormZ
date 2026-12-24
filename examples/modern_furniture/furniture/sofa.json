@@ -1,0 +1,27 @@
+{
+  "id": "sofa",
+  "name": "Sofa",
+  "model": "models/sofa.json",
+  "texture": "textures/sofa.png",
+  "sitting": {
+    "enabled": true,
+    "positions": [
+      [
+        0.3,
+        0.4375,
+        0.4
+      ],
+      [
+        0.7,
+        0.4375,
+        0.4
+      ]
+    ],
+    "rotation": 0
+  },
+  "body_lock": {
+    "enabled": true,
+    "horizontal_limit": 90,
+    "vertical_limit": 45
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "fantasy_items",
+  "name": "Fantasy Items",
+  "author": "FormZ",
+  "description": "Wand, tool and ornament",
+  "version": "1.0.0",
+  "minecraft": "26.3",
+  "formz": "0.1.0",
+  "dependencies": []
+}

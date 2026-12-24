@@ -1,0 +1,24 @@
+{
+  "id": "lantern_post",
+  "name": "Lantern Post",
+  "model": "models/lantern_post.json",
+  "texture": "textures/lantern_post.png",
+  "collision": [
+    [
+      0.375,
+      0,
+      0.375,
+      0.625,
+      0.625,
+      0.625
+    ],
+    [
+      0.25,
+      0.625,
+      0.25,
+      0.75,
+      1,
+      0.75
+    ]
+  ]
+}

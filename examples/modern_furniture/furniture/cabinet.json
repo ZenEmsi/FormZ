@@ -1,0 +1,6 @@
+{
+  "id": "cabinet",
+  "name": "Cabinet",
+  "model": "models/cabinet.json",
+  "texture": "textures/cabinet.png"
+}

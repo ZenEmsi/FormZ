@@ -1,0 +1,6 @@
+{
+  "id": "table",
+  "name": "Table",
+  "model": "models/table.json",
+  "texture": "textures/table.png"
+}

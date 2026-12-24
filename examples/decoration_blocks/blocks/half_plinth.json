@@ -1,0 +1,7 @@
+{
+  "id": "half_plinth",
+  "name": "Half Plinth",
+  "model": "models/half_plinth.json",
+  "texture": "textures/half_plinth.png",
+  "height": "HALF_BLOCK"
+}

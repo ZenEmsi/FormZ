@@ -1,0 +1,24 @@
+plugins {
+    // Minecraft 26.1 and newer is unobfuscated: this plugin does no remapping.
+    id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
+}
+
+group = 'dev.formz'
+version = '0.1.0'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.19.5'
+}
+
+// The engine is compiled into the mod JAR. Minecraft provides Gson.
+sourceSets.main.java.srcDir '../core/src/main/java'
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+}

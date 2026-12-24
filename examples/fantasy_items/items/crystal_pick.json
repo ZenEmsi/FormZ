@@ -1,0 +1,8 @@
+{
+  "id": "crystal_pick",
+  "name": "Crystal Pick",
+  "model": "models/crystal_pick.json",
+  "texture": "textures/crystal_pick.png",
+  "max_stack_size": 1,
+  "durability": 500
+}

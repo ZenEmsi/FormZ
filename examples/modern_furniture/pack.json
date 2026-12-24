@@ -1,0 +1,10 @@
+{
+  "id": "modern_furniture",
+  "name": "Modern Furniture",
+  "author": "FormZ",
+  "description": "Chairs, sofa, table and cabinet",
+  "version": "1.0.0",
+  "minecraft": "26.3",
+  "formz": "0.1.0",
+  "dependencies": []
+}

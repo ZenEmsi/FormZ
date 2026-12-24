@@ -1,0 +1,9 @@
+// A separate build, so the engine in ../core can be built without Minecraft or Fabric downloads.
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'formz'

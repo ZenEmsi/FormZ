@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "formz",
+  "version": "0.1.0",
+  "name": "FormZ",
+  "description": "Custom furniture, block and item framework. Early build: loads and checks content packs only.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.formz.fabric.FormzMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "26.3",
+    "java": ">=25"
+  }
+}

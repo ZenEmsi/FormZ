@@ -1,0 +1,22 @@
+{
+  "id": "modern_chair",
+  "name": "Modern Chair",
+  "model": "models/modern_chair.json",
+  "texture": "textures/modern_chair.png",
+  "sitting": {
+    "enabled": true,
+    "positions": [
+      [
+        0.5,
+        0.5,
+        0.5
+      ]
+    ],
+    "rotation": 0
+  },
+  "body_lock": {
+    "enabled": true,
+    "horizontal_limit": 90,
+    "vertical_limit": 45
+  }
+}

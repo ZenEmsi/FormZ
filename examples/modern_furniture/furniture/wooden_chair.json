@@ -1,0 +1,22 @@
+{
+  "id": "wooden_chair",
+  "name": "Wooden Chair",
+  "model": "models/wooden_chair.json",
+  "texture": "textures/wooden_chair.png",
+  "sitting": {
+    "enabled": true,
+    "positions": [
+      [
+        0.5,
+        0.5625,
+        0.5
+      ]
+    ],
+    "rotation": 0
+  },
+  "body_lock": {
+    "enabled": true,
+    "horizontal_limit": 90,
+    "vertical_limit": 45
+  }
+}

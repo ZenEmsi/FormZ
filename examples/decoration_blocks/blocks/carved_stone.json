@@ -1,0 +1,8 @@
+{
+  "id": "carved_stone",
+  "name": "Carved Stone",
+  "model": "models/carved_stone.json",
+  "texture": "textures/carved_stone.png",
+  "hardness": 2.0,
+  "resistance": 6.0
+}

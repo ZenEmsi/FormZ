@@ -1,0 +1,8 @@
+{
+  "id": "crystal_orb",
+  "name": "Crystal Orb",
+  "model": "models/crystal_orb.json",
+  "texture": "textures/crystal_orb.png",
+  "max_stack_size": 16,
+  "rarity": "uncommon"
+}

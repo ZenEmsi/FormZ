@@ -1,0 +1,10 @@
+{
+  "id": "decoration_blocks",
+  "name": "Decoration Blocks",
+  "author": "FormZ",
+  "description": "Full, half-height and shaped blocks",
+  "version": "1.0.0",
+  "minecraft": "26.3",
+  "formz": "0.1.0",
+  "dependencies": []
+}
