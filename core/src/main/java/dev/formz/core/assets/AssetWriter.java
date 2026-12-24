@@ -170,8 +170,23 @@ public final class AssetWriter {
         out.add("textures", textures);
         JsonArray elements = Json.array(source, "elements");
         out.add("elements", elements);
-        if (source.has("display")) out.add("display", source.get("display"));
+        JsonObject display = source.has("display") ? source.getAsJsonObject("display").deepCopy() : new JsonObject();
+        // Vanilla block/block tilts icons 30 degrees; furniture reads better flatter, and centred.
+        if (!display.has("gui")) {
+            JsonObject gui = new JsonObject();
+            gui.add("rotation", array(12, 225, 0));
+            gui.add("translation", array(0, -0.5, 0));
+            gui.add("scale", array(0.55, 0.55, 0.55));
+            display.add("gui", gui);
+        }
+        out.add("display", display);
         return out;
+    }
+
+    private static JsonArray array(double... values) {
+        JsonArray a = new JsonArray();
+        for (double v : values) a.add(v);
+        return a;
     }
 
     private static JsonObject blockstate(String model) {
