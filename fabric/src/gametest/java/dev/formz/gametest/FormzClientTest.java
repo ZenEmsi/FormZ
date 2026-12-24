@@ -113,13 +113,16 @@ public class FormzClientTest implements FabricClientGameTest {
         context.waitTicks(20);
         sit(context, world);
         context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
-        context.waitTicks(20);
+        // Level the view so the camera is not pushed into the chair.
+        turn(context, 0, -300);
+        context.waitTicks(100);
         context.takeScreenshot("5_sitting");
 
         // The chair faces north, so the body faces yaw 180 and the camera stops 90 degrees each side.
         turn(context, 1000, 1000);
         require(Math.abs(yawOffset(context) - 90) < 0.5, "right limit: " + yawOffset(context));
         require(Math.abs(context.computeOnClient(c -> c.player.getXRot()) - 45) < 0.5, "pitch limit");
+        turn(context, 0, -300);
         context.takeScreenshot("6_look_right");
         turn(context, -1000, -1000);
         turn(context, -1000, 0);
