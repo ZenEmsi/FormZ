@@ -54,7 +54,7 @@ final class ShapeWorkspace extends Screen {
         history=new ProjectHistory(next);
     }
     private int left(){return Math.min(105,Math.max(66,width/6));}
-    private int right(){return Math.min(165,Math.max(112,width/4));}
+    private int right(){return Math.min(165,Math.max(136,width/4));}
     private int vx(){return left()+3;}
     private int vy(){return 52;}
     private int vw(){return Math.max(20,width-left()-right()-6);}
@@ -126,8 +126,10 @@ final class ShapeWorkspace extends Screen {
         minecraft.gui.setScreen(parent);
     }
     @Override protected void init() {
+        boolean compact=height<230;
         button("Undo",4,4,40,false,()->undo(false));button("Redo",48,4,40,false,()->undo(true));
         button("Apply",92,4,44,true,this::done);button("Back",width-46,4,42,false,this::onClose);
+        if(selected<list(history.current()).size())button("Remove",140,4,54,false,this::remove);
         int x=4,w=Math.min(52,Math.max(30,(width-12)/6));
         for(Tool t:Tool.values()) {
             if(seats && t==Tool.SIZE)continue;
@@ -148,15 +150,14 @@ final class ShapeWorkspace extends Screen {
         }
         button("+ Add",4,vy()+vh()-12,left()-6,false,this::add);
         if(a.isEmpty() || selected>=a.size())return;
-        button("Remove",rx()+6,vy()+151,pw(),false,this::remove);
         JsonObject o=item(history.current());
         if(seats) {
             boolean on=!o.has("enabled") || o.get("enabled").getAsBoolean();
-            button(on?"Enabled":"Disabled",rx()+6,vy()+128,pw()/2-2,on,()->edit(r->item(r).addProperty("enabled",!on)));
-            button("Default",rx()+6+pw()/2,vy()+128,pw()/2,false,()->edit(r->ShapeDocument.makeDefault(list(r),selected)));
+            button(on?"Enabled":"Disabled",rx()+6,compact?vy()+103:vy()+128,pw()/2-2,on,()->edit(r->item(r).addProperty("enabled",!on)));
+            button("Default",rx()+6+pw()/2,compact?vy()+103:vy()+128,pw()/2,false,()->edit(r->ShapeDocument.makeDefault(list(r),selected)));
         } else {
             String type=o.get("type").getAsString();
-            button(type,rx()+6,vy()+128,pw(),false,()->edit(r->{
+            button(type,rx()+6,compact?vy()+103:vy()+128,pw(),false,()->edit(r->{
                 String[] types={"COLLISION","INTERACTION","SELECTION","CUSTOM"};int n=java.util.Arrays.asList(types).indexOf(type);
                 // Keep a disabled shape when changing the last legacy-overriding type.
                 if(type.equals("COLLISION") || type.equals("SELECTION")) {
@@ -166,29 +167,39 @@ final class ShapeWorkspace extends Screen {
                 item(r).addProperty("type",types[(n+1)%types.length]);
             }));
             boolean on=!o.has("enabled") || o.get("enabled").getAsBoolean();
-            button(on?"Enabled":"Disabled",rx()+6,vy()+151,pw(),on,()->edit(r->item(r).addProperty("enabled",!on)));
+            button(on?"Enabled":"Disabled",rx()+6,compact?vy()+126:vy()+151,pw(),on,()->edit(r->item(r).addProperty("enabled",!on)));
         }
         try {
             double[] t=transform(history.current());int cell=Math.max(19,(pw()-6)/3);
-            for(int r=0;r<3;r++)for(int k=0;k<(r==0 || (r==1 && !seats)?3:1);k++) {
-                EditBox b=new EditBox(font,rx()+6+k*(cell+2),vy()+25+r*30,
-                        r==2 || (r==1 && seats)?pw():cell,18,Component.literal(r==0?"Position "+"XYZ".charAt(k):
-                        r==1?(seats?"Range":"Size "+"XYZ".charAt(k)):"Rotation Y"));
-                double v=r==0?t[k]:r==1?(seats?(o.has("range")?o.get("range").getAsDouble():3):t[3+k]):t[6];
-                b.setMaxLength(12);b.setValue(String.format(Locale.ROOT,"%.4f",v).replaceAll("0+$","").replaceAll("\\.$",""));
-                inputs[r][k]=b;addRenderableWidget(b);
+            for(int k=0;k<3;k++) {
+                EditBox b=new EditBox(font,rx()+6+k*(cell+2),vy()+(compact?17:25),cell,18,
+                        Component.literal("Position "+"XYZ".charAt(k)));
+                b.setMaxLength(12);b.setValue(format(t[k]));inputs[0][k]=b;addRenderableWidget(b);
             }
-            button("Apply transform",rx()+6,vy()+106,pw(),false,this::applyInputs);
+            if(seats) {
+                NumberControl.add(widget->addRenderableWidget(widget),font,rx()+6,vy()+(compact?38:55),pw(),
+                        "Range",o.has("range")?o.get("range").getAsDouble():3,.1,16,.1,3,n->{
+                    JsonObject next=history.current();item(next).addProperty("range",n);history.replace(next);
+                });
+            } else for(int k=0;k<3;k++) {
+                EditBox b=new EditBox(font,rx()+6+k*(cell+2),vy()+(compact?38:55),cell,18,
+                        Component.literal("Size "+"XYZ".charAt(k)));
+                b.setMaxLength(12);b.setValue(format(t[3+k]));inputs[1][k]=b;addRenderableWidget(b);
+            }
+            EditBox rotation=new EditBox(font,rx()+6,vy()+(compact?59:85),pw(),18,Component.literal("Rotation Y"));
+            rotation.setMaxLength(12);rotation.setValue(format(t[6]));inputs[2][0]=rotation;addRenderableWidget(rotation);
+            button("Apply transform",rx()+6,compact?vy()+81:vy()+106,pw(),false,this::applyInputs);
         } catch(FormzException e){message=e.getMessage();}
+    }
+    private String format(double value) {
+        return String.format(Locale.ROOT,"%.4f",value).replaceAll("0+$","").replaceAll("\\.$","");
     }
     private void applyInputs() {
         try {
             JsonObject next=history.current();double[] t=transform(next);
             for(int k=0;k<3;k++)t[k]=Double.parseDouble(inputs[0][k].getValue());
             if(seats) {
-                double r=Double.parseDouble(inputs[1][0].getValue());
-                if(!Double.isFinite(r) || r<.1 || r>16)throw new FormzException("Range must be 0.1 to 16.");
-                item(next).addProperty("range",r);
+                // The range slider writes its precise value immediately.
             } else for(int k=0;k<3;k++)t[3+k]=Double.parseDouble(inputs[1][k].getValue());
             t[6]=Double.parseDouble(inputs[2][0].getValue());setTransform(next,t);
             history.replace(next);message="";rebuild();
@@ -309,7 +320,8 @@ final class ShapeWorkspace extends Screen {
         g.text(font,"TRANSFORM",rx()+6,vy()+4,0xFF9CAEBF,false);
         if(selected<list(history.current()).size()) {
             String[] labels={"Position",seats?"Range":"Size","Rotation Y"};
-            for(int r=0;r<3;r++)g.text(font,labels[r],rx()+6,vy()+14+r*30,0xFFCDD9E5,false);
+            boolean compact=height<230;
+            for(int r=0;r<3;r++)g.text(font,labels[r],rx()+6,vy()+(compact?4:14)+r*(compact?21:30),0xFFCDD9E5,false);
         }
         g.enableScissor(vx(),vy(),vx()+vw(),vy()+vh());
         preview.draw(g,vx(),vy(),vw(),vh(),bounds,new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY),

@@ -32,7 +32,7 @@ public final class StudioScreen extends Screen {
     private int left(){return (w()*55)/100;}
     private int rightX(){return x()+left()+8;}
     private int rightW(){return w()-left()-8;}
-    private int rows(){return Math.max(1,(height-136)/46);}
+    private int rows(){return Math.max(1,(height-190)/46);}
     private void btn(String label,int x,int y,int w,Runnable action) {
         addRenderableWidget(Button.builder(Component.literal(label),b->action.run()).bounds(x,y,w,20).build());
     }
@@ -121,11 +121,12 @@ public final class StudioScreen extends Screen {
         search=new EditBox(font,x,78,w,20,Component.literal("Search packs"));
         search.setHint(Component.literal("Search packs"));search.setValue(query);
         search.setResponder(s->{query=s;page=0;});addRenderableWidget(search);
+        int listY=height<240?100:104;
         for(int i=0;i<rows() && page*rows()+i<visible.size();i++) {
             var p=visible.get(page*rows()+i);
-            addRenderableWidget(new PackRow(x,104+i*46,left(),p));
+            addRenderableWidget(new PackRow(x,listY+i*46,left(),p,height<240));
         }
-        int y=height-86,rx=rightX(),rw=rightW(),half=(rw-4)/2;
+        int y=height<240?height-78:height-86,rx=rightX(),rw=rightW(),half=(rw-4)/2;
         btn("Open",rx,y,rw,()->{if(selectedPack()!=null)open(selected);});
         btn("Edit Settings",rx,y+22,half,()->{
             if(selectedPack()!=null) minecraft.gui.setScreen(new PackSettingsScreen(this,packs,selected));
@@ -141,7 +142,7 @@ public final class StudioScreen extends Screen {
             catch(FormzException e){message=e.getMessage();}
         });
         var drafts=new DraftStore(FormzContent.packDirectory());
-        if(drafts.exists()) btn("Recover",x+130,height-30,60,()->{
+        if(drafts.exists()) btn("Recover",x+130,4,60,()->{
             try {
                 var d=drafts.read();String id=Json.string(d,"namespace");
                 var parent=new PackWorkspaceScreen(this,packs,id);
@@ -149,7 +150,7 @@ public final class StudioScreen extends Screen {
                 minecraft.gui.setScreen(new StudioEditor(parent,packs.projects(),ProjectStore.Kind.valueOf(Json.string(d,"kind")),original,false,d));
             } catch(Exception e){message="Cannot recover: "+e.getMessage();}
         });
-        btn("Back",x+w-54,height-30,54,this::onClose);
+        btn("Back",width-58,4,54,this::onClose);
     }
     private void icon(GuiGraphicsExtractor g,BufferedImage image,int x,int y,int size) {
         if(image==null){g.fill(x,y,x+size,y+size,0xFF51616B);return;}
@@ -158,8 +159,8 @@ public final class StudioScreen extends Screen {
     }
     private final class PackRow extends Button {
         private final PackWorkspaceStore.Pack pack;
-        PackRow(int x,int y,int w,PackWorkspaceStore.Pack p) {
-            super(x,y,w,44,Component.literal(p.metadata().name()),b->{selected=p.id();armed=false;StudioScreen.this.message="";refresh();},DEFAULT_NARRATION);
+        PackRow(int x,int y,int w,PackWorkspaceStore.Pack p,boolean compact) {
+            super(x,y,w,compact?22:44,Component.literal(p.metadata().name()),b->{selected=p.id();armed=false;StudioScreen.this.message="";refresh();},DEFAULT_NARRATION);
             pack=p;
         }
         @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta) {
@@ -167,6 +168,11 @@ public final class StudioScreen extends Screen {
             g.fill(getX(),getY(),getRight(),getBottom(),on?0xFFFFD477:0xFF52616A);
             g.fill(getX()+1,getY()+1,getRight()-1,getBottom()-1,on?0xFF455244:isHoveredOrFocused()?0xFF394750:0xFF293138);
             Stats s=stats.get(pack.id());
+            if(getHeight()<30) {
+                String compact=pack.metadata().name()+"  ·  "+pack.id()+(StudioScreen.this.active.equals(pack.id())?"  Open":"");
+                g.text(font,font.plainSubstrByWidth(compact,Math.max(1,getWidth()-8)),getX()+4,getY()+7,0xFFE8F0EA,false);
+                return;
+            }
             if(s!=null) icon(g,s.icon(),getX()+4,getY()+5,24);
             int tx=getX()+32,tw=Math.max(1,getWidth()-36);
             g.text(font,font.plainSubstrByWidth(pack.metadata().name()+(StudioScreen.this.active.equals(pack.id())?" *":""),tw),tx,getY()+3,0xFFE8F0EA,false);

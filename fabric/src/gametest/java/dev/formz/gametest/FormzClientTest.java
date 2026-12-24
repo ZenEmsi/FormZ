@@ -82,15 +82,19 @@ public class FormzClientTest implements FabricClientGameTest {
             var store=new ProjectStore(packs);
             context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             context.waitTicks(5);
+            assertResponsive(context);
             var packStore=new dev.formz.core.studio.PackWorkspaceStore(packs);
             var browseDir=java.nio.file.Files.createTempDirectory("FormZ browse test ");
             var archive=browseDir.resolve("Test Pack.formz");
             packStore.export("modern_furniture",archive);
             studioButton(context,"Import Pack",false);
+            assertResponsive(context);
             studioPath(context,archive);
+            assertResponsive(context);
             studioButton(context,"Open",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Review Pack Import")),
                     "Archive browser did not open the import review");
+            assertResponsive(context);
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
                         && box.getMessage().getString().equals("New namespace")){box.setValue("import_browse_test");return;}
@@ -105,6 +109,7 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Use Folder",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Pack Workspace")),
                     "Folder browser did not open the pack workspace");
+            assertResponsive(context);
             studioButton(context,"Dashboard",false);
             studioButton(context,"Open Existing",false);
             studioButton(context,"Browse Folder",false);
@@ -116,6 +121,7 @@ public class FormzClientTest implements FabricClientGameTest {
             java.nio.file.Files.delete(archive);java.nio.file.Files.delete(browseDir);
             context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             studioButton(context,"Create New Pack",false);
+            assertResponsive(context);
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
                         && box.getMessage().getString().equals("Pack name")) {box.setValue("Workspace Test");return;}
@@ -157,6 +163,7 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitTicks(5);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Model Workspace")),
                     "Model workspace did not open");
+            assertResponsive(context);
             context.takeScreenshot("9_model_workspace");
             studioButton(context,"Shapes",false);
             studioButton(context,"Shapes",false);
@@ -198,6 +205,7 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Edit collision & selection",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision & Selection")),
                     "Shape workspace did not open");
+            assertResponsive(context);
             context.waitTicks(5);
             context.takeScreenshot("10_shape_workspace");
             studioButton(context,"+ Add",false);
@@ -213,6 +221,7 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Edit seats in 3D",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Seat Editor")),
                     "Seat workspace did not open");
+            assertResponsive(context);
             context.waitTicks(5);
             context.takeScreenshot("11_seat_workspace");
             studioButton(context,"+ Add",false);
@@ -252,6 +261,32 @@ public class FormzClientTest implements FabricClientGameTest {
                 }
             }
             throw new AssertionError("Missing Studio button: "+label);
+        });
+    }
+    private static void assertResponsive(ClientGameTestContext context) {
+        context.runOnClient(c->{
+            var screen=c.gui.screen();
+            int oldWidth=screen.width,oldHeight=screen.height;
+            int[][] sizes={{320,200},{320,240},{427,240},{640,360},{960,540},{1920,1080}};
+            for(int[] size:sizes) {
+                screen.resize(size[0],size[1]);
+                var widgets=screen.children().stream().filter(child->child instanceof net.minecraft.client.gui.components.AbstractWidget)
+                        .map(child->(net.minecraft.client.gui.components.AbstractWidget)child).toList();
+                for(var widget:widgets) {
+                    require(widget.getX()>=0 && widget.getY()>=0
+                                    && widget.getRight()<=size[0] && widget.getBottom()<=size[1],
+                            screen.getTitle().getString()+" control outside "+size[0]+"x"+size[1]);
+                }
+                for(int i=0;i<widgets.size();i++)for(int j=i+1;j<widgets.size();j++) {
+                    var a=widgets.get(i);var b=widgets.get(j);
+                    boolean overlap=a.getX()<b.getRight() && a.getRight()>b.getX()
+                            && a.getY()<b.getBottom() && a.getBottom()>b.getY();
+                    require(!overlap,screen.getTitle().getString()+" controls overlap at "+size[0]+"x"+size[1]+": "
+                            +a.getMessage().getString()+" ("+a.getX()+","+a.getY()+") and "
+                            +b.getMessage().getString()+" ("+b.getX()+","+b.getY()+")");
+                }
+            }
+            screen.resize(oldWidth,oldHeight);
         });
     }
 

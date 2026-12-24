@@ -30,10 +30,13 @@ final class PackImportScreen extends Screen {
     }
     @Override protected void init() {
         int x=x(),w=w();
+        boolean compact=height<230;
+        int idY=compact?88:132;
         if(info!=null && info.conflict()) {
-            EditBox id=new EditBox(font,x,132,w,20,Component.literal("New namespace"));
+            EditBox id=new EditBox(font,x,idY,w,20,Component.literal("New namespace"));
+            id.setHint(Component.literal("New namespace"));
             id.setMaxLength(64);id.setValue(namespace);id.setResponder(s->namespace=s);addRenderableWidget(id);
-            btn("Open Existing",x,158,w,()->dashboard.open(info.metadata().id()));
+            btn("Open Existing",x,idY+24,w,()->dashboard.open(info.metadata().id()));
         }
         if(info!=null && info.problems().isEmpty()) btn(info.conflict()?"Import as Copy":"Import & Open",
                 x,height-28,(w-4)/2,this::install);
@@ -48,18 +51,19 @@ final class PackImportScreen extends Screen {
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta) {
         g.fill(0,0,width,height,0xFF20242A);
         g.text(font,"Review Pack Import",x(),10,0xFFE8F0EA,false);
-        g.text(font,font.plainSubstrByWidth(file.getFileName().toString(),w()),x(),28,0xFFB9C8C1,false);
+        boolean compact=height<230;
+        if(!compact)g.text(font,font.plainSubstrByWidth(file.getFileName().toString(),w()),x(),28,0xFFB9C8C1,false);
         if(info!=null) {
             var m=info.metadata();
-            g.text(font,font.plainSubstrByWidth(m.name()+" · "+m.id()+" v"+m.version(),w()),x(),48,0xFFFFDD77,false);
-            g.text(font,font.plainSubstrByWidth("Author: "+m.author(),w()),x(),62,0xFFB9C8C1,false);
-            g.text(font,"Items "+info.items()+"  Blocks "+info.blocks()+"  Furniture "+info.furniture(),x(),76,0xFFE8F0EA,false);
-            g.text(font,font.plainSubstrByWidth(m.description(),w()),x(),90,0xFFB9C8C1,false);
+            g.text(font,font.plainSubstrByWidth(m.name()+" ("+m.id()+")",w()),x(),compact?28:48,0xFFFFDD77,false);
+            if(!compact)g.text(font,font.plainSubstrByWidth("Author: "+m.author(),w()),x(),62,0xFFB9C8C1,false);
+            g.text(font,"Items "+info.items()+"  Blocks "+info.blocks()+"  Furniture "+info.furniture(),x(),compact?44:76,0xFFE8F0EA,false);
+            if(!compact)g.text(font,font.plainSubstrByWidth(m.description(),w()),x(),90,0xFFB9C8C1,false);
             if(info.conflict()) {
-                g.text(font,"Namespace already exists. Choose a new ID to import a copy.",x(),108,0xFFFFCC77,false);
-                g.text(font,"New namespace",x(),120,0xFFB9C8C1,false);
+                g.text(font,font.plainSubstrByWidth("Namespace already exists. Choose a new ID for the copy.",w()),x(),compact?66:108,0xFFFFCC77,false);
+                if(!compact)g.text(font,"New namespace",x(),120,0xFFB9C8C1,false);
             }
-            if(!info.problems().isEmpty()) g.text(font,font.plainSubstrByWidth("Invalid pack: "+info.problems().getFirst(),w()),x(),186,0xFFFF7777,false);
+            if(!info.problems().isEmpty()) g.text(font,font.plainSubstrByWidth("Invalid pack: "+info.problems().getFirst(),w()),x(),compact?66:186,0xFFFF7777,false);
         }
         g.text(font,font.plainSubstrByWidth(message,w()),x(),height-42,0xFFFF7777,false);
         super.extractRenderState(g,mx,my,delta);

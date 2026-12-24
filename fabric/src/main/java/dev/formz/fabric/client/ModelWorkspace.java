@@ -187,6 +187,7 @@ final class ModelWorkspace extends Screen {
         button("Redo",49,4,42,false,()->{history.redo();selected=-1;rebuild(false);});
         button("Save copy",94,4,66,true,this::save);
         button("Back",width-46,4,42,false,this::onClose);
+        boolean compact=height<230;
         button("+ Cube",4,54+vh()+3,Math.min(60,left()-8),false,()->{
             JsonObject next=history.current();
             try{selected=document.add(next);mutate(next);}catch(FormzException e){message=e.getMessage();}
@@ -230,16 +231,16 @@ final class ModelWorkspace extends Screen {
             double[][] values={tr.position(),tr.size(),document.pivot(history.current(),selected),tr.rotation()};
             int cell=Math.max(20,(panelWidth()-8)/3);
             for(int r=0;r<4;r++) for(int a=0;a<3;a++) {
-                EditBox b=new EditBox(font,rx()+6+a*(cell+2),vy()+27+r*30,cell,18,Component.literal("XYZ".substring(a,a+1)));
+                EditBox b=new EditBox(font,rx()+6+a*(cell+2),vy()+(compact?17:27)+r*(compact?21:30),cell,18,Component.literal("XYZ".substring(a,a+1)));
                 b.setMaxLength(12);b.setValue(String.format(Locale.ROOT,"%.4f",values[r][a]).replaceAll("0+$","").replaceAll("\\.$",""));
                 inputs[r][a]=b;addRenderableWidget(b);
             }
-            button("Apply transform",rx()+6,vy()+139,panelWidth(),false,this::applyTransform);
+            button("Apply transform",rx()+6,compact?vy()+102:vy()+139,panelWidth(),false,this::applyTransform);
             int half=(panelWidth()-3)/2;
-            button("Copy",rx()+6,vy()+161,half,false,()->{
+            button("Copy",rx()+6,compact?height-22:vy()+161,half,false,()->{
                 JsonObject next=history.current();try{selected=document.duplicate(next,selected);mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
-            button("Delete",rx()+9+half,vy()+161,half,false,()->{
+            button("Delete",rx()+9+half,compact?height-22:vy()+161,half,false,()->{
                 JsonObject next=history.current();try{document.remove(next,selected);selected=-1;mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
         } catch(FormzException e){message=e.getMessage();}
@@ -384,7 +385,8 @@ final class ModelWorkspace extends Screen {
         g.text(font,uvMode?"FACE UV":"TRANSFORM",rx()+6,vy()+5,0xFF9CAEBF,false);
         if(selected>=0 && !uvMode) {
             String[] labels={"Position","Size","Pivot Point","Rotation"};
-            for(int r=0;r<4;r++)g.text(font,labels[r],rx()+6,vy()+16+r*30,0xFFCDD9E5,false);
+            boolean compact=height<230;
+            for(int r=0;r<4;r++)g.text(font,labels[r],rx()+6,vy()+(compact?4:16)+r*(compact?21:30),0xFFCDD9E5,false);
         } else if(selected<0) g.text(font,"No Selection",rx()+6,vy()+28,0xFF9CAEBF,false);
         else if(uvMode) g.text(font,"U1 / V1 / U2 / V2",rx()+6,vy()+44,0xFF9CAEBF,false);
         if(scene!=null) {

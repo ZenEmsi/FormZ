@@ -72,14 +72,17 @@ final class PackWorkspaceScreen extends Screen {
             var iconFile=p.folder().resolve("pack.png");
             icon=java.nio.file.Files.isRegularFile(iconFile)?ImageIO.read(iconFile.toFile()):null;
         } catch(Exception e){message=e.getMessage();content=List.of();assets=List.of();}
-        int top=Math.min(84,(width-24)/4);
+        int gap=4,inner=Math.max(200,width-16-3*gap);
+        int top=Math.min(84,Math.max(54,(inner-48-96-84)/2));
+        int saveWidth=48,settingsWidth=Math.min(96,Math.max(72,(inner-top-saveWidth-84)/2));
+        int exportWidth=Math.min(84,Math.max(58,inner-top-saveWidth-settingsWidth));
         btn("Dashboard",8,28,top,()->minecraft.gui.setScreen(dashboard));
-        btn("Save",12+top,28,48,()->{
+        btn("Save",8+top+gap,28,saveWidth,()->{
             try {packs.save(id);message="Pack saved.";}
             catch(FormzException e){message=e.getMessage();}
         });
-        btn("Pack Settings",64+top,28,96,()->minecraft.gui.setScreen(new PackSettingsScreen(this,packs,id)));
-        btn("Export Pack",164+top,28,84,this::exportPack);
+        btn("Pack Settings",8+top+gap+saveWidth+gap,28,settingsWidth,()->minecraft.gui.setScreen(new PackSettingsScreen(this,packs,id)));
+        btn("Export Pack",8+top+gap+saveWidth+gap+settingsWidth+gap,28,exportWidth,this::exportPack);
         int y=58;
         for(Tab t:Tab.values()) {
             String label=switch(t){case OVERVIEW->"Overview";case ITEMS->"Items";case BLOCKS->"Blocks";
@@ -96,30 +99,33 @@ final class PackWorkspaceScreen extends Screen {
             btn("Pack Settings",x()+col+4,160,col,()->minecraft.gui.setScreen(new PackSettingsScreen(this,packs,id)));
             return;
         }
+        boolean compact=height<230;
+        int searchY=compact?58:76,sortY=compact?82:100,listY=compact?106:124;
         builtQuery=query;
-        EditBox search=new EditBox(font,x(),76,w(),20,Component.literal("Search"));searchBox=search;
+        EditBox search=new EditBox(font,x(),searchY,w(),20,Component.literal("Search"));searchBox=search;
         search.setHint(Component.literal("Search"));search.setValue(query);
         search.setResponder(s->{query=s;page=0;});addRenderableWidget(search);
-        btn("Sort "+(reverse?"Z–A":"A–Z"),x(),100,72,()->{reverse=!reverse;page=0;refresh();});
-        btn(multi?"Done selecting":"Multi-select",x()+76,100,94,()->{multi=!multi;selected.clear();refresh();});
-        if(tab==Tab.ASSETS) btn(textures?"Models":"Textures",x()+174,100,w()-174,()->{
+        btn("Sort "+(reverse?"Z–A":"A–Z"),x(),sortY,72,()->{reverse=!reverse;page=0;refresh();});
+        btn(multi?"Done selecting":"Multi-select",x()+76,sortY,94,()->{multi=!multi;selected.clear();refresh();});
+        if(tab==Tab.ASSETS) btn(textures?"Models":"Textures",x()+174,sortY,w()-174,()->{
             textures=!textures;selected.clear();page=0;refresh();
         });
         List<String> rows=rows();
         rowPositions.clear();
-        int count=Math.max(1,Math.min(7,(height-192)/22));
+        int bottom=height-64;
+        int count=Math.max(1,Math.min(7,(bottom-listY-4)/22));
         page=Math.min(page,Math.max(0,(rows.size()-1)/count));
         for(int i=0;i<count && page*count+i<rows.size();i++) {
             String key=rows.get(page*count+i);
-            rowPositions.put(key,124+i*22);
+            rowPositions.put(key,listY+i*22);
             String label=tab==Tab.ASSETS?key:content.stream().filter(p->p.key().equals(key)).findFirst().map(p->p.name()+"  ·  "+p.id()).orElse(key);
-            btn((selected.contains(key)?"✓ ":"")+label,x(),124+i*22,w(),()->{
+            btn((selected.contains(key)?"✓ ":"")+label,x(),listY+i*22,w(),()->{
                 if(!multi) selected.clear();
                 if(!selected.add(key)) selected.remove(key);
                 deleteArmed=false;refresh();
             });
         }
-        int bottom=height-64, half=(w()-4)/2, third=(w()-8)/3;
+        int half=(w()-4)/2, third=(w()-8)/3;
         btn("<",x(),bottom,30,()->{page=Math.max(0,page-1);refresh();});
         btn(">",x()+34,bottom,30,()->{page++;refresh();});
         if(tab==Tab.ASSETS) btn("Import Assets",x()+68,bottom,w()-68,this::importAsset);
