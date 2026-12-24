@@ -124,8 +124,12 @@ public class FormzClientTest implements FabricClientGameTest {
         turn(context, -1000, -1000);
         turn(context, -1000, 0);
         require(Math.abs(yawOffset(context) + 90) < 0.5, "left limit: " + yawOffset(context));
-        require(onServer(world, p -> Math.abs(Mth.wrapDegrees(p.getYRot() - 180)) <= 90.5
-                && Math.abs(Mth.wrapDegrees(p.yBodyRot - 180)) < 0.5), "the server does not agree with Body Lock");
+        // Body rotation is not sent over the network: each client derives it from the seat.
+        double body = context.computeOnClient(c -> Mth.wrapDegrees(c.player.yBodyRot - 180f));
+        require(Math.abs(body) < 0.5, "the body turned with the camera: " + body);
+        float serverYaw = world.getServer().computeOnServer(server ->
+                Mth.wrapDegrees(server.getPlayerList().getPlayers().get(0).getYRot() - 180));
+        require(Math.abs(serverYaw) <= 90.5, "the server accepted a yaw past the limit: " + serverYaw);
 
         // Stand up with the sneak key.
         context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
