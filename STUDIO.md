@@ -1,5 +1,25 @@
 # FormZ Studio
 
+## Guided workspace
+
+Basic opens by default. Follow the five steps to name content, import assets,
+edit appearance, configure behavior, and test or apply it. A matching sibling
+texture or model is imported automatically when there is exactly one match.
+Model imports can generate a local bounding collision box when none is set.
+Use Advanced for shapes, seats and dimensions, or Expert for the full JSON and
+technical properties. Settings in these modes can be collapsed.
+
+The textured 3D preview supports left-drag to orbit, right-drag to pan and the
+mouse wheel to zoom. Reset restores the camera. In the seat step, choose Add
+Seat and click the preview. Select and drag a seat to move it. Shift-drag changes
+its height. The visual box editor supports dragging the center or corner and
+Shift-dragging the corner for height. Rotate acts on the selected object.
+Ctrl+Z, Ctrl+Y and Ctrl+S provide undo, redo and save.
+
+Test in World saves and reloads the project and gives the content to the
+Creative player in singleplayer. Save & Apply reloads without giving an item.
+The top Save button saves the project without reloading.
+
 Open the FormZ menu with **K**, then choose **FormZ Studio**. Studio edits local
 packs in `FormZ/pack/` under the Minecraft game directory. Create an item, block
 or furniture project, set its namespace, ID and name, and import or assign a
@@ -64,14 +84,14 @@ inside one cell. Custom boxes are stored in the definition for API consumers.
 
 ## Current limits
 
-- The viewport shows a wireframe of imported geometry and shape overlays. Complex
-  models are sampled to keep the GUI responsive.
+- The viewport renders textured, depth-tested geometry and optional shape
+  overlays. Very large scenes are sampled to limit preview cost.
 - The existing Minecraft asset writer renders Java JSON geometry in game.
   Other supported model formats can be validated and previewed in Studio, but
   the runtime currently displays a cube for them.
 - Texture assignment currently uses one texture per definition. Per-face
-  mapping, arbitrary mesh rendering, a full transform gizmo and drag resizing
-  remain unimplemented.
+  texture assignment and arbitrary mesh rendering in the world remain
+  unimplemented. The viewport supports direct seat movement and hitbox resizing.
 - Registry-level block hardness and resistance are established at registration.
   Restart the game to apply changes to these values. Newly allocated spare slots
   retain their original registry-level properties until restart.
@@ -82,5 +102,5 @@ inside one cell. Custom boxes are stored in the definition for API consumers.
 
 Run the core tests with `gradle :core:test` from the repository root. Build the
 Fabric mod with `gradle -p fabric build compileGametestJava` using Java 25 and
-Gradle 9.6.0. The game tests require a Minecraft client environment. Compiling
-them does not execute them.
+Gradle 9.6.0. Run the client tests with `gradle -p fabric runClientGameTest`.
+The game tests require a Minecraft client environment and graphics support.

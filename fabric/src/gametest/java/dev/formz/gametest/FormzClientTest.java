@@ -5,6 +5,11 @@ import dev.formz.fabric.FormzSeat;
 import dev.formz.fabric.api.FormzApi;
 import dev.formz.fabric.client.FormzClient;
 import dev.formz.fabric.client.FormzScreen;
+import dev.formz.fabric.client.StudioScreen;
+import dev.formz.core.studio.ProjectStore;
+import dev.formz.core.io.Json;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.input.KeyEvent;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -66,7 +71,61 @@ public class FormzClientTest implements FabricClientGameTest {
             context.takeScreenshot("3_world");
 
             gameplay(context, world);
+            studio(context, world);
         }
+    }
+
+    /** Exercises the guided flow using the actual screen widgets and persisted runtime data. */
+    private static void studio(ClientGameTestContext context, TestSingleplayerContext world) {
+        try {
+            var packs=context.computeOnClient(c->FormzContent.packDirectory());
+            var store=new ProjectStore(packs);
+            var data=Json.parseObject("""
+                    {"id":"studio_test","name":"Studio Test","model":"models/sofa.json",
+                     "texture":"textures/sofa.png"}
+                    ""","studio test");
+            store.save("modern_furniture",ProjectStore.Kind.FURNITURE,data,null);
+            context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
+            context.waitTicks(5);
+            studioButton(context,"Studio Test",true);
+            studioButton(context,"Edit",false);
+            studioButton(context,"Next",false);
+            studioButton(context,"Next",false);
+            studioButton(context,"Custom Size",true);
+            studioButton(context,"+",false);
+            studioButton(context,"Next",false);
+            studioButton(context,"Seats: Off",false);
+            studioButton(context,"Add Seat",false);
+            context.waitTicks(5);
+            context.runOnClient(c->{
+                int w=c.getWindow().getGuiScaledWidth(), h=c.getWindow().getGuiScaledHeight();
+                int split=w-Math.min(190,w/2);
+                var click=new MouseButtonEvent(split/2.0,h/2.0,new MouseButtonInfo(
+                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0));
+                c.gui.screen().mouseClicked(click,false);
+                c.gui.screen().mouseReleased(click);
+            });
+            studioButton(context,"Save",false);
+            var project=store.list().stream().filter(p->p.id().equals("studio_test")).findFirst().orElseThrow();
+            var saved=store.open(project);
+            require(saved.getAsJsonObject("sitting").getAsJsonArray("points").size()==2,
+                    "Studio did not place the second seat in the viewport");
+            require(saved.getAsJsonObject("dimensions").get("width").getAsInt()==2,
+                    "Studio did not save the size controls");
+            context.runOnClient(c->c.gui.setScreen(null));
+            store.delete(project);
+        } catch(Exception e) {throw new AssertionError("Studio workflow failed",e);}
+    }
+    private static void studioButton(ClientGameTestContext context,String label,boolean prefix) {
+        context.runOnClient(c->{
+            for(var child:c.gui.screen().children()) if(child instanceof Button b) {
+                String text=b.getMessage().getString();
+                if(prefix?text.startsWith(label):text.equals(label)) {
+                    b.onPress(new KeyEvent(0,0,0)); return;
+                }
+            }
+            throw new AssertionError("Missing Studio button: "+label);
+        });
     }
 
     /** Plays the new features with real key presses: items, an interactive block, sitting and Body Lock. */

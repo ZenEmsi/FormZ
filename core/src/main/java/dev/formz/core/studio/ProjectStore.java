@@ -228,7 +228,7 @@ public final class ProjectStore {
         catch(IOException e) { throw new FormzException("Cannot remove asset",e); }
     }
 
-    private static void validate(Kind kind, JsonObject o) throws FormzException {
+    public static void validate(Kind kind, JsonObject o) throws FormzException {
         switch (kind) {
             case ITEM -> DefinitionParser.item(o);
             case BLOCK -> DefinitionParser.block(o);

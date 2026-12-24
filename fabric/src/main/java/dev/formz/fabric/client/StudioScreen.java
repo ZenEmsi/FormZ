@@ -97,7 +97,8 @@ public final class StudioScreen extends Screen {
         });
         int n = 0;
         for (ProjectStore.Kind k : ProjectStore.Kind.values()) {
-            button("New " + k.name(), x + n * (w/3), height - 44, w/3-4,
+            String label=switch(k) {case ITEM->"Create Item";case BLOCK->"Create Block";case FURNITURE->"Create Furniture";};
+            button(label, x + n * (w/3), height - 44, w/3-4,
                     () -> minecraft.gui.setScreen(new StudioEditor(this, store, k, null, false)));
             n++;
         }
