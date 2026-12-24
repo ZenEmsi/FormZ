@@ -41,6 +41,21 @@ its height. The visual box editor supports dragging the center or corner and
 Shift-dragging the corner for height. Rotate acts on the selected object.
 Ctrl+Z, Ctrl+Y and Ctrl+S provide undo, redo and save.
 
+Choose **Model Editor** above the preview to open the cube workspace. The
+outliner selects individual cubes, including cubes that share vertices. Move,
+Size and Rotate provide axis handles for direct editing. The transform panel
+also accepts numeric values. UV opens per-face texture coordinates, with the
+selected region shown in the texture panel when the window is tall enough.
+G, S and R select the transform tools. Drag empty space to orbit, right-drag
+to pan, and use Frame to fit the model. Save copy creates a new asset and
+attaches it to the content draft. The original asset remains unchanged.
+
+The cube workspace edits Java JSON and Blockbench cube models. Other model
+formats remain available in the preview. Minecraft's Java model format allows
+one rotation axis per cube, so multi-axis Blockbench rotations and non-cube
+elements cannot be exported to the game. FormZ currently assigns one texture
+per content definition.
+
 The selection bar identifies the active object. Use Parts to select preview
 geometry, or click seats and shapes in the viewport. Selected geometry is
 highlighted. Edit opens the selection inspector and Clear removes selection.
@@ -115,12 +130,14 @@ inside one cell. Custom boxes are stored in the definition for API consumers.
 
 - The viewport renders textured, depth-tested geometry and optional shape
   overlays. Very large scenes are sampled to limit preview cost.
-- The existing Minecraft asset writer renders Java JSON geometry in game.
-  Other supported model formats can be validated and previewed in Studio, but
-  the runtime currently displays a cube for them.
-- Texture assignment currently uses one texture per definition. Per-face
-  texture assignment and arbitrary mesh rendering in the world remain
-  unimplemented. The viewport supports direct seat movement and hitbox resizing.
+- The Minecraft asset writer renders Java JSON geometry and converts supported
+  Blockbench cubes. Other model formats remain preview-only and use a cube in
+  game. Blockbench cubes with multi-axis rotation or rotated groups cannot be
+  converted to Java models.
+- Texture assignment currently uses one texture per definition. When no texture
+  is assigned, the first embedded Blockbench texture is used. Per-face texture
+  assignment and arbitrary mesh rendering in the world remain unimplemented.
+  The viewport supports direct seat movement and hitbox resizing.
 - Registry-level block hardness and resistance are established at registration.
   Restart the game to apply changes to these values. Newly allocated spare slots
   retain their original registry-level properties until restart.

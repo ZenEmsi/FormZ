@@ -120,6 +120,17 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Open Editor",false);
             context.waitTicks(10);
             context.takeScreenshot("8_studio_preview");
+            studioButton(context,"Model Editor",false);
+            context.waitTicks(5);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Model Workspace")),
+                    "Model workspace did not open");
+            studioButton(context,"+ Cube",false);
+            studioButton(context,"UV",false);
+            studioButton(context,"Face:",true);
+            studioButton(context,"UV",false);
+            studioButton(context,"Undo",false);
+            studioButton(context,"Save copy",false);
+            context.waitTicks(5);
             studioButton(context,"Parts",false);
             studioButton(context,"Part 1",true);
             studioButton(context,"Edit",false);

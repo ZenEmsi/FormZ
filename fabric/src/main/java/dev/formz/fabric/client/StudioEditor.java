@@ -130,9 +130,19 @@ final class StudioEditor extends Screen {
         button(label,x,y,w,action,null);
     }
     private void button(String label,int x,int y,int w,Runnable action,String hint) {
-        var b=Button.builder(Component.literal(label), button->action.run()).bounds(x,y,w,20).build();
+        var b=new FlatButton(label,x,y,w,action);
         if(hint!=null) b.setTooltip(Tooltip.create(Component.literal(hint)));
         addRenderableWidget(b);
+    }
+    private final class FlatButton extends Button {
+        FlatButton(String label,int x,int y,int w,Runnable action) {
+            super(x,y,w,20,Component.literal(label),button->action.run(),DEFAULT_NARRATION);
+        }
+            @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta) {
+                g.fill(getX(),getY(),getRight(),getBottom(),isHoveredOrFocused()?0xFF3B4957:0xFF29313A);
+                String text=font.plainSubstrByWidth(getMessage().getString(),Math.max(1,getWidth()-4));
+                g.text(font,text,getX()+(getWidth()-font.width(text))/2,getY()+6,0xFFE2EAF3,false);
+            }
     }
     private void refresh() { clearWidgets(); init(); }
     private int split() { return Math.max(105, width - Math.min(190, width / 2)); }
@@ -287,6 +297,8 @@ final class StudioEditor extends Screen {
     }
     private void cameraButtons() {
         int s=split();
+        if(s>=120) button("Model Editor",s-82,30,78,this::openModelWorkspace,
+                "Edit cubes in the model workspace. Saving creates a new model asset.");
         int by = height - 25;
         button("Reset", 4, by, 48, () -> {yaw=35;pitch=25;zoom=1;panX=panY=0;});
         button("+", 56, by, 22, () -> zoom = Math.min(3,zoom * 1.2));
@@ -303,6 +315,15 @@ final class StudioEditor extends Screen {
             button("Edit",Math.max(4,s-80),bar,36,this::inspectSelection,"Inspect the selected object.");
             button("Clear",Math.max(42,s-42),bar,38,()->{clearSelection();refresh();},"Clear selection.");
         }
+    }
+    private void openModelWorkspace() {
+        try {
+            updatePreview();
+            String source=value(f("model","text"));
+            minecraft.gui.setScreen(new ModelWorkspace(this,store,namespace,source,image,path->{
+                change(f("model","text"),path);previewKey="";message="Model copy attached.";
+            }));
+        } catch(FormzException e) {message=e.getMessage();}
     }
     private void clearSelection(){selectedPart=selectedSeat=selectedBox=-1;}
     private boolean hasSelection() {
@@ -1098,6 +1119,8 @@ final class StudioEditor extends Screen {
             if (!model.isBlank()) {
                 mesh = ModelLoader.load(SafePaths.resolve(root, model), root);
                 meshBounds = mesh.bounds();
+                    if(texture.isBlank() && model.toLowerCase(java.util.Locale.ROOT).endsWith(".bbmodel"))
+                        image=dev.formz.core.model.EmbeddedTexture.read(Json.readObject(SafePaths.resolve(root,model)));
             }
             if (!texture.isBlank()) {
                 var p = SafePaths.resolve(root, texture);
@@ -1119,6 +1142,8 @@ final class StudioEditor extends Screen {
     }
     private String runtimeWarning() {
         String model=value(f("model","text"));
+        if(model.toLowerCase(java.util.Locale.ROOT).endsWith(".bbmodel"))
+            return "Blockbench cubes export to Java with one rotation axis per cube.";
         return !model.isBlank() && !model.toLowerCase(java.util.Locale.ROOT).endsWith(".json")
                 ? "This model previews here; Minecraft currently displays a cube for this format." : "";
     }
@@ -1147,6 +1172,8 @@ final class StudioEditor extends Screen {
     }
     @Override public boolean mouseClicked(MouseButtonEvent event,boolean doubleClick) {
         double x=event.x(),y=event.y();
+        if(split()>=120 && x>=split()-82 && x<split()-4 && y>=30 && y<50)
+            return super.mouseClicked(event,doubleClick);
         if(!inViewport(x,y) || viewport.view()==null) return super.mouseClicked(event,doubleClick);
         dragStartY=y;
         if(tool==Tool.ADD_SEAT && event.button()==InputConstants.MOUSE_BUTTON_LEFT) {
@@ -1328,19 +1355,9 @@ final class StudioEditor extends Screen {
                     Math.max(structure.depth(),meshBounds[5]+structure.depth()-1)};
             previewBounds=bounds;
         }
-        if(grid) {
-            var view=PreviewRenderer.view(split()-4,height-84,bounds,new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY));
-            for(int i=0;i<=10;i++) {
-                double x=bounds[0]+(bounds[3]-bounds[0])*i/10,z=bounds[2]+(bounds[5]-bounds[2])*i/10;
-                var a=view.project(x,bounds[1],bounds[2]);var b=view.project(x,bounds[1],bounds[5]);
-                var c=view.project(bounds[0],bounds[1],z);var d=view.project(bounds[3],bounds[1],z);
-                line(g,2+(int)a.x(),30+(int)a.y(),2+(int)b.x(),30+(int)b.y(),0xFF39444B);
-                line(g,2+(int)c.x(),30+(int)c.y(),2+(int)d.x(),30+(int)d.y(),0xFF39444B);
-            }
-        }
         viewport.draw(g,2,30,split()-4,height-84,bounds,
                 new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY),scene,image,structure,previewKey,
-                tool==Tool.ORBIT?selectedPart:-1,true);
+                tool==Tool.ORBIT?selectedPart:-1,true,grid,null);
         if(mesh==null && image==null)
             g.text(font,"Import a model or texture",6,35,0xFFB9C8C1,false);
         if (shapes && mode!=Mode.BASIC && kind != ProjectStore.Kind.ITEM) {
@@ -1414,9 +1431,9 @@ final class StudioEditor extends Screen {
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
         journal();
-        g.fill(0,0,width,height,0xFF20242A);
-        g.fill(2,28,split()-2,height-29,0xFF293138);
-        g.fill(split(),28,width,height-29,0xFF303840);
+        g.fill(0,0,width,height,0xFF1B2026);
+        g.fill(2,28,split()-2,height-29,0xFF191D22);
+        g.fill(split(),28,width,height-29,0xFF222830);
         JsonObject current=history.current();
         String name=current.has("name")?current.get("name").getAsString():"Untitled";
         if(width>285) g.text(font,font.plainSubstrByWidth("Editing: "+name+" · "+kind.name(),width-216),162,10,0xFFB9C8C1,false);

@@ -95,6 +95,8 @@ final class CubeModelLoader {
         for (String side : FACES) {
             if (!faces.has(side)) continue;
             JsonObject face = Json.object(faces, side);
+            // Blockbench represents a disabled face with a null texture.
+            if (face.has("texture") && face.get("texture").isJsonNull()) continue;
             double x0 = f[0], y0 = f[1], z0 = f[2], x1 = t[0], y1 = t[1], z1 = t[2];
             // Corners: top-left, bottom-left, bottom-right, top-right as seen from outside.
             double[][] c;

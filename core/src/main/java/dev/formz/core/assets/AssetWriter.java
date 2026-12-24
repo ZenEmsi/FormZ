@@ -74,6 +74,8 @@ public final class AssetWriter {
                     if (d.texture() != null) {
                         texture(pack.root(), d.texture(), assets.resolve("textures/block/" + name + ".png"));
                         blockTexture = "formz:block/" + name;
+                    } else if(embedded(pack.root(),d.model(),assets.resolve("textures/block/"+name+".png"))) {
+                        blockTexture="formz:block/"+name;
                     }
                     put(assets.resolve("models/block/" + name + ".json"),
                             model(pack.root(), d, blockTexture, name, warnings));
@@ -114,6 +116,8 @@ public final class AssetWriter {
         // Without a texture of its own, a model item shows Minecraft's plain planks.
         if (d.texture() != null) {
             texture(root, d.texture(), assets.resolve("textures/" + (solid ? "block/" : "item/") + name + ".png"));
+        } else if(solid && embedded(root,d.model(),assets.resolve("textures/block/"+name+".png"))) {
+            texture="formz:block/"+name;
         } else texture = "minecraft:block/oak_planks";
         JsonObject model;
         if (solid) {
@@ -144,6 +148,12 @@ public final class AssetWriter {
         Files.createDirectories(target.getParent());
         ImageIO.write(image, "png", target.toFile());
     }
+    private static boolean embedded(Path root,String model,Path target) throws FormzException,IOException {
+        if(model==null || !model.toLowerCase(java.util.Locale.ROOT).endsWith(".bbmodel"))return false;
+        var image=dev.formz.core.model.EmbeddedTexture.read(Json.readObject(SafePaths.resolve(root,model)));
+        if(image==null)return false;
+        Files.createDirectories(target.getParent());ImageIO.write(image,"png",target.toFile());return true;
+    }
 
     private static JsonObject model(Path root, ContentDefinition d, String texture, String name,
                                     List<String> warnings) throws FormzException {
@@ -152,6 +162,13 @@ public final class AssetWriter {
         JsonObject out = new JsonObject();
         JsonObject source = d.model() != null && d.model().toLowerCase().endsWith(".json")
                 ? Json.readObject(SafePaths.resolve(root, d.model())) : null;
+        if(d.model()!=null && d.model().toLowerCase(java.util.Locale.ROOT).endsWith(".bbmodel")) {
+            try {
+                source=dev.formz.core.model.CubeModelDocument.toJava(Json.readObject(SafePaths.resolve(root,d.model())));
+            } catch(FormzException e) {
+                warnings.add(name+": Blockbench model cannot be exported: "+e.getMessage());
+            }
+        }
         if (source == null || !source.has("elements")) {
             if (d.model() != null) warnings.add(name + ": only Java JSON models can be shown in game yet; showing a plain cube");
             out.addProperty("parent", "minecraft:block/cube_all");

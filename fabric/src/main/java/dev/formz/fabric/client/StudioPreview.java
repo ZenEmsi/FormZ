@@ -37,8 +37,13 @@ final class StudioPreview implements AutoCloseable {
     void draw(GuiGraphicsExtractor g,int x,int y,int width,int height,double[] bounds,
               PreviewRenderer.Camera camera,Mesh mesh,BufferedImage image,StructureSize size,String key,
               int selected,boolean selectable) {
+        draw(g,x,y,width,height,bounds,camera,mesh,image,size,key,selected,selectable,false,null);
+    }
+    void draw(GuiGraphicsExtractor g,int x,int y,int width,int height,double[] bounds,
+              PreviewRenderer.Camera camera,Mesh mesh,BufferedImage image,StructureSize size,String key,
+              int selected,boolean selectable,boolean grid,int[] elementIds) {
         if(width<8 || height<8 || mesh==null) return;
-        double ratio=Math.min(1,512.0/Math.max(width,height));
+        double ratio=Math.min(1,1024.0/Math.max(width,height));
         int w=Math.max(1,(int)(width*ratio)), h=Math.max(1,(int)(height*ratio));
         if(texture==null || rw!=w || rh!=h) {
             close();
@@ -48,11 +53,12 @@ final class StudioPreview implements AutoCloseable {
             renderer=new PreviewRenderer(w,h);
         }
         view=PreviewRenderer.view(width,height,bounds,camera);
-        MeshParts groups=selectable?parts(mesh):null;
-        String next=key+"|"+camera+"|"+w+"x"+h+"|"+size+"|"+selected+"|"+java.util.Arrays.toString(bounds);
+        MeshParts groups=selectable && elementIds==null?parts(mesh):null;
+        String next=key+"|"+camera+"|"+w+"x"+h+"|"+size+"|"+selected+"|"+grid+"|"+java.util.Arrays.toString(bounds);
         if(!next.equals(revision)) {
             var scaled=new PreviewRenderer.Camera(camera.yaw(),camera.pitch(),camera.zoom(),camera.panX()*ratio,camera.panY()*ratio);
-            renderer.render(PreviewRenderer.view(w,h,bounds,scaled),mesh,image,size,groups,selected);
+            renderer.render(PreviewRenderer.view(w,h,bounds,scaled),mesh,image,size,
+                    elementIds!=null?elementIds:groups==null?null:groups.triangleParts(),selected,grid);
             int[] pixels=renderer.pixels();
             NativeImage nativeImage=texture.getPixels();
             for(int py=0;py<h;py++) for(int px=0;px<w;px++) {
