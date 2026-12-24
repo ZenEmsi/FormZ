@@ -132,6 +132,30 @@ inside one cell. Custom boxes are stored in the definition for API consumers.
 }
 ```
 
+## Visual transforms and shape inspection
+
+Open **Model Editor** from the content viewport to edit cubes. Select a cube
+in the outliner or viewport. The Transform panel exposes Position, Size,
+Pivot Point and Rotation in model units. Use Move, Size, Pivot and Rotate
+to drag the colored handles. G, S and R switch to the corresponding tools.
+Drag empty space to orbit, right-drag to pan and scroll to zoom. Save copy
+creates a separate model asset.
+For blocks and furniture, the Shapes toggle overlays collision, selection
+and seat guides while moving model cubes.
+
+For blocks and furniture, **Edit collision & selection** opens the shape
+workspace from the Basic appearance step or Advanced properties. Add a box,
+choose its type, and use Move, Size or Rotate to adjust it over the model.
+The transform fields support precise values. Rotated boxes show their
+axis-aligned game bounds in amber. Shapes are cell-local and repeat across
+the structure. The preview draws up to 64 cells of a large structure.
+
+Use **Edit seats in 3D** to add and position independent seats, set their
+rotation and range, enable or disable them, and choose the default. The
+selected seat's interaction bounds are shown in amber. Seat details retain
+access to occupancy, priority and custom interaction bounds. Apply returns
+the edits to the content editor. Undo and Redo work inside the workspace.
+
 ## Current limits
 
 - The viewport renders textured, depth-tested geometry and optional shape

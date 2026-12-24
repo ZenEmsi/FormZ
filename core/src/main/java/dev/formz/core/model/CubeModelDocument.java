@@ -74,6 +74,21 @@ public final class CubeModelDocument {
         }
         return new Transform(from,size,rotation);
     }
+    public double[] pivot(JsonObject root,int index) throws FormzException {
+        JsonObject e=elements(root).get(index).getAsJsonObject();
+        if(blockbench && e.has("origin"))return Json.vector(e.get("origin"),3,"origin");
+        if(!blockbench && e.has("rotation"))return Json.vector(Json.object(e,"rotation").get("origin"),3,"origin");
+        if(e.has("formz_pivot"))return Json.vector(e.get("formz_pivot"),3,"pivot");
+        Transform t=transform(root,index);double[] p=t.position().clone();
+        for(int i=0;i<3;i++)p[i]+=t.size()[i]/2;return p;
+    }
+    public void pivot(JsonObject root,int index,double[] p) throws FormzException {
+        for(double n:p)if(!Double.isFinite(n) || Math.abs(n)>1024)throw new FormzException("Invalid pivot");
+        JsonObject e=elements(root).get(index).getAsJsonObject();
+        if(blockbench)e.add("origin",vector(p));
+        else if(e.has("rotation"))e.getAsJsonObject("rotation").add("origin",vector(p));
+        else e.add("formz_pivot",vector(p));
+    }
     public void transform(JsonObject root,int index,Transform t) throws FormzException {
         JsonObject e=elements(root).get(index).getAsJsonObject();int axis=-1;
         for(int i=0;i<3;i++) {
@@ -84,11 +99,12 @@ public final class CubeModelDocument {
         double[] old=Json.vector(e.get("from"),3,"from"),to=new double[3],origin=new double[3];
         JsonObject oldRotation=!blockbench && e.has("rotation")?Json.object(e,"rotation"):null;
         double[] oldOrigin=blockbench && e.has("origin")?Json.vector(e.get("origin"),3,"origin"):
-                oldRotation!=null && oldRotation.has("origin")?Json.vector(oldRotation.get("origin"),3,"origin"):null;
+                oldRotation!=null && oldRotation.has("origin")?Json.vector(oldRotation.get("origin"),3,"origin"):
+                        e.has("formz_pivot")?Json.vector(e.get("formz_pivot"),3,"pivot"):null;
         for(int i=0;i<3;i++) {to[i]=t.position[i]+t.size[i];origin[i]=oldOrigin==null?t.position[i]+t.size[i]/2:oldOrigin[i]+t.position[i]-old[i];}
         e.add("from",vector(t.position));e.add("to",vector(to));
         if(blockbench) {e.add("rotation",vector(t.rotation));e.add("origin",vector(origin));}
-        else if(axis<0) e.remove("rotation");
+        else if(axis<0) {e.remove("rotation");e.add("formz_pivot",vector(origin));}
         else {JsonObject r=oldRotation==null?new JsonObject():oldRotation.deepCopy();r.addProperty("axis","xyz".substring(axis,axis+1));
             r.addProperty("angle",t.rotation[axis]);r.add("origin",vector(origin));e.add("rotation",r);}
     }

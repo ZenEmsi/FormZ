@@ -8,6 +8,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CubeModelDocumentTest {
+    @Test public void pivotSurvivesMoveAndRotation() throws Exception {
+        var doc=new CubeModelDocument(false);var root=CubeModelDocument.starter();
+        doc.pivot(root,0,new double[]{2,3,4});
+        doc.transform(root,0,new CubeModelDocument.Transform(new double[]{8,0,0},new double[]{16,16,16},new double[]{0,45,0}));
+        assertArrayEquals(new double[]{10,3,4},doc.pivot(root,0),0);
+        doc.pivot(root,0,new double[]{1,2,3});
+        assertArrayEquals(new double[]{1,2,3},doc.pivot(root,0),0);
+    }
     @Test public void touchingCubesRemainIndependentlySelectableAndEditable() throws Exception {
         var doc=new CubeModelDocument(false);var root=CubeModelDocument.starter();
         int second=doc.duplicate(root,0);

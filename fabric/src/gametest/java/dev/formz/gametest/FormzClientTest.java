@@ -158,6 +158,8 @@ public class FormzClientTest implements FabricClientGameTest {
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Model Workspace")),
                     "Model workspace did not open");
             context.takeScreenshot("9_model_workspace");
+            studioButton(context,"Shapes",false);
+            studioButton(context,"Shapes",false);
             studioButton(context,"+ Cube",false);
             studioButton(context,"UV",false);
             studioButton(context,"Face:",true);
@@ -188,23 +190,41 @@ public class FormzClientTest implements FabricClientGameTest {
                         && box.getMessage().getString().equals("Width exact value")) {box.setValue("2");return;}
                 throw new AssertionError("Width slider input missing");
             });
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof Button b
+                        && b.getMessage().getString().contains("Custom Size")) {b.onPress(new KeyEvent(0,0,0));return;}
+                throw new AssertionError("Custom Size button missing");
+            });
+            studioButton(context,"Edit collision & selection",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision & Selection")),
+                    "Shape workspace did not open");
+            context.waitTicks(5);
+            context.takeScreenshot("10_shape_workspace");
+            studioButton(context,"+ Add",false);
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("Position X")) {box.setValue("0.125");return;}
+                throw new AssertionError("Shape position input missing");
+            });
+            studioButton(context,"Apply transform",false);
+            studioButton(context,"Apply",false);
             studioButton(context,"Next",false);
             studioButton(context,"Seats: Off",false);
-            studioButton(context,"Add Seat",false);
+            studioButton(context,"Edit seats in 3D",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Seat Editor")),
+                    "Seat workspace did not open");
             context.waitTicks(5);
-            context.runOnClient(c->{
-                int w=c.getWindow().getGuiScaledWidth(), h=c.getWindow().getGuiScaledHeight();
-                int split=w-Math.min(190,w/2);
-                var click=new MouseButtonEvent(split/2.0,h/2.0,new MouseButtonInfo(
-                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0));
-                c.gui.screen().mouseClicked(click,false);
-                c.gui.screen().mouseReleased(click);
-            });
+            context.takeScreenshot("11_seat_workspace");
+            studioButton(context,"+ Add",false);
+            studioButton(context,"Default",false);
+            studioButton(context,"Apply",false);
             studioButton(context,"Save",false);
             var project=store.list().stream().filter(p->p.id().equals("studio_test")).findFirst().orElseThrow();
             var saved=store.open(project);
             require(saved.getAsJsonObject("sitting").getAsJsonArray("points").size()==2,
-                    "Studio did not place the second seat in the viewport");
+                    "Studio did not save the second seat");
+            require(saved.getAsJsonArray("hitboxes").size()==3,
+                    "Studio did not save the edited shape");
             require(saved.getAsJsonObject("dimensions").get("width").getAsInt()==2,
                     "Studio did not save the size controls");
             context.runOnClient(c->c.gui.setScreen(null));

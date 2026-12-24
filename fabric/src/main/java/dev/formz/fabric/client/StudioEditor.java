@@ -246,6 +246,11 @@ final class StudioEditor extends Screen {
     private void initTechnical(int x,int right) {
         button(sectionOpen?"[-] Settings":"[+] Settings",x,56,right,()->{sectionOpen=!sectionOpen;refresh();},
                 "Expand or collapse this settings section.");
+        if(shapePage()) {
+            if(sectionOpen) initShapeSettings(x,right);
+            technicalNavigation(x);
+            return;
+        }
         if (sectionOpen && page < 6) {
             int y = 80;
             for (Field field : fields()) {
@@ -292,8 +297,66 @@ final class StudioEditor extends Screen {
                 catch (FormzException e) { message = e.getMessage(); }
             });
         }
+        technicalNavigation(x);
+    }
+    private boolean shapePage() {
+        return mode==Mode.ADVANCED && kind!=ProjectStore.Kind.ITEM &&
+                (page==2 || page==4 || page==5 || (page==3 && kind==ProjectStore.Kind.FURNITURE));
+    }
+    private void technicalNavigation(int x) {
         button("<", x, height - 25, 26, () -> { page = Math.max(mode==Mode.ADVANCED?2:0,page-1); sectionOpen=true; refresh(); });
         button(">", x + 30, height - 25, 26, () -> { page = Math.min(mode==Mode.ADVANCED?5:6,page+1); sectionOpen=true; refresh(); });
+    }
+    private void initShapeSettings(int x,int w) {
+        if(page==2) {
+            String height=value(f("height","text"));
+            button("Height: "+(height.equals("HALF_BLOCK")?"Half block":"Full block"),x,82,w,()->{
+                change(f("height","text"),height.equals("HALF_BLOCK")?"FULL_BLOCK":"HALF_BLOCK");refresh();
+            });
+            EditBox sound=new EditBox(font,x,116,w,20,Component.literal("Block sound"));
+            sound.setValue(value(f("sound","text")));sound.setResponder(v->change(f("sound","text"),v));addRenderableWidget(sound);
+            button("Edit collision & selection",x,141,w,()->openShapes(false),"Move and resize shapes in the 3D viewport.");
+            button("Shape details",x,164,w,()->minecraft.gui.setScreen(new HitboxEditor()));
+        } else if(page==3) {
+            button("Edit seats in 3D",x,82,w,()->openShapes(true));
+            button("Seat details",x,105,w,this::openSeats);
+            Field actions=f("on_use","json");
+            EditBox box=new EditBox(font,x,150,w,20,Component.literal("Use actions"));
+            box.setMaxLength(8192);box.setValue(value(actions));box.setResponder(v->change(actions,v));addRenderableWidget(box);
+        } else if(page==4) {
+            boolean on=seatsEnabled();
+            button(on?"Seating: On":"Seating: Off",x,82,w,()->toggleSeats(!on));
+            button("Edit seats in 3D",x,105,w,()->openShapes(true));
+            button("Seat details",x,128,w,this::openSeats,"Edit occupancy, priority and interaction bounds.");
+        } else {
+            var d=dimensions();
+            for(int axis=0;axis<3;axis++) {
+                int a=axis;double value=axis==0?d.width():axis==1?d.height():d.depth();
+                NumberControl.add(widget->addRenderableWidget(widget),font,x,82+axis*23,w,
+                        new String[]{"Width","Height","Depth"}[axis],value,1,6,1,1,n->{
+                    var current=dimensions();int[] v={current.width(),current.height(),current.depth()};v[a]=(int)n;
+                    JsonObject next=history.current(),dim=container(next,"dimensions.width",true);
+                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);history.replace(next);
+                });
+            }
+            button("Edit shapes in 3D",x,153,w,()->openShapes(false));
+        }
+    }
+    private void openShapes(boolean seats) {
+        updatePreview();
+        var d=dimensions();
+        if(fallbackMesh==null)fallbackMesh=PreviewRenderer.cube(false);
+        double[] bounds={0,0,0,d.width(),d.height(),d.depth()};
+        if(mesh!=null)for(int i=0;i<3;i++) {
+            bounds[i]=Math.min(bounds[i],meshBounds[i]);
+            bounds[i+3]=Math.max(bounds[i+3],meshBounds[i+3]+new int[]{d.width(),d.height(),d.depth()}[i]-1);
+        }
+        try {
+            minecraft.gui.setScreen(new ShapeWorkspace(this,history.current(),seats,mesh==null?fallbackMesh:mesh,image,bounds,d,next->{
+                history.replace(next);previewKey="";invalid.clear();clearSelection();tool=Tool.ORBIT;
+                message=seats?"Seats updated.":"Shapes updated.";refresh();
+            }));
+        } catch(RuntimeException e) {message="Check shape settings before opening the editor.";}
     }
     private void cameraButtons() {
         int s=split();
@@ -320,10 +383,12 @@ final class StudioEditor extends Screen {
         try {
             updatePreview();
             String source=value(f("model","text"));
-            minecraft.gui.setScreen(new ModelWorkspace(this,store,namespace,source,image,path->{
+            minecraft.gui.setScreen(new ModelWorkspace(this,store,namespace,source,image,
+                    kind==ProjectStore.Kind.ITEM?null:history.current(),dimensions(),path->{
                 change(f("model","text"),path);previewKey="";message="Model copy attached.";
             }));
         } catch(FormzException e) {message=e.getMessage();}
+        catch(RuntimeException e) {message="Check shape settings before opening the model editor.";}
     }
     private void clearSelection(){selectedPart=selectedSeat=selectedBox=-1;}
     private boolean hasSelection() {
@@ -708,6 +773,9 @@ final class StudioEditor extends Screen {
                 });
             }
         }
+        if(step==2 && kind!=ProjectStore.Kind.ITEM && !customSize)
+            button("Edit collision & selection",x,y+72,w,()->openShapes(false),
+                    "Check and adjust the shapes directly in 3D.");
         if(step==2 && kind==ProjectStore.Kind.ITEM) {
             String[] rarities={"common","uncommon","rare","epic"};
             String rarity=value(f("rarity","text")); if(rarity.isEmpty()) rarity="common";
@@ -749,9 +817,9 @@ final class StudioEditor extends Screen {
                     && history.current().getAsJsonObject("sitting").get("enabled").getAsBoolean();
             button(enabled?"Seats: On":"Seats: Off",x,y,w,()->toggleSeats(!enabled),"Allow players to sit on this content.");
             if(enabled) {
-                button("Add Seat",x,y+23,w,()->{tool=Tool.ADD_SEAT;message="Click the preview to place a seat.";},
-                        "Click the 3D preview to place a seat.");
-                button("Select / Move Seats",x,y+46,w,this::prepareSeats);
+                button("Edit seats in 3D",x,y+23,w,()->openShapes(true),
+                        "Add, move, rotate and choose the default seat.");
+                button("Seat details",x,y+46,w,this::openSeats);
                 if(selectedSeat>=0) {
                     int half=(w-4)/2;
                     button("Default",x,y+69,half,()->seatAction("default"));
@@ -1265,7 +1333,7 @@ final class StudioEditor extends Screen {
         if(draggingView) {
             if(event.button()==InputConstants.MOUSE_BUTTON_RIGHT || event.button()==InputConstants.MOUSE_BUTTON_MIDDLE) {
                 panX+=dx;panY+=dy;
-            } else {yaw=(yaw+dx*.65)%360; pitch=clamp(pitch+dy*.65,10,80);}
+            } else {yaw=(yaw-dx*.65)%360; pitch=clamp(pitch+dy*.65,10,80);}
             return true;
         }
         return super.mouseDragged(event,dx,dy);
@@ -1469,7 +1537,15 @@ final class StudioEditor extends Screen {
         } else {
             g.text(font,kind.name()+" / "+pages[page]+(history.dirty()?" *":""),split()+4,54,0xFFE8F0EA,false);
             int y=80;
-            if (page < 6) for (Field field : fields()) {
+            if(shapePage()) {
+                if(sectionOpen && page==2) {
+                    g.text(font,"Physical shape",split()+4,72,0xFFB9C8C1,false);
+                    g.text(font,"Block sound",split()+4,104,0xFFB9C8C1,false);
+                }
+                if(sectionOpen && page==4)g.text(font,"Independent seats",split()+4,72,0xFFB9C8C1,false);
+                if(sectionOpen && page==3)g.text(font,"Use actions (JSON)",split()+4,138,0xFFB9C8C1,false);
+                if(sectionOpen && page==5)g.text(font,"Structure size",split()+4,72,0xFFB9C8C1,false);
+            } else if (page < 6) for (Field field : fields()) {
                 if(!sectionOpen || y+29 > height-29) break;
                 g.text(font, field.key.equals("@namespace") ? "Namespace" : field.key, split()+4,y,0xFFB9C8C1,false);
                 y+=31;

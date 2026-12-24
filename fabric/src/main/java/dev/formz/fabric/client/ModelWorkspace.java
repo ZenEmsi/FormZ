@@ -9,6 +9,8 @@ import dev.formz.core.io.Json;
 import dev.formz.core.io.SafePaths;
 import dev.formz.core.model.CubeModelDocument;
 import dev.formz.core.studio.PreviewRenderer;
+import dev.formz.core.studio.TransformGizmo;
+import dev.formz.core.studio.ShapeDocument;
 import dev.formz.core.studio.ProjectHistory;
 import dev.formz.core.studio.ProjectStore;
 import dev.formz.core.content.StructureSize;
@@ -30,7 +32,7 @@ import java.util.function.Consumer;
 
 /** Cube workspace. Saving creates a new asset, leaving shared source models untouched. */
 final class ModelWorkspace extends Screen {
-    private enum Tool { SELECT, MOVE, SIZE, ROTATE }
+    private enum Tool { SELECT, MOVE, SIZE, PIVOT, ROTATE }
     private final Screen parent;
     private final ProjectStore store;
     private final String namespace;
@@ -39,6 +41,9 @@ final class ModelWorkspace extends Screen {
     private final boolean blockbench;
     private final ProjectHistory history;
     private final BufferedImage texture;
+    private final JsonObject guides;
+    private final StructureSize guideSize;
+    private boolean showGuides;
     private final StudioPreview preview=new StudioPreview();
     private final Identifier textureId=Identifier.fromNamespaceAndPath("formz","studio_uv/"+UUID.randomUUID());
     private DynamicTexture uvTexture;
@@ -54,7 +59,8 @@ final class ModelWorkspace extends Screen {
     private boolean grid=true,dragView,pan,dragTransform,confirmDiscard;
     private double lastX,lastY,startX,startY;
     private JsonObject dragStart;
-    private final EditBox[][] inputs=new EditBox[3][3];
+    private final EditBox[][] inputs=new EditBox[4][3];
+    private TransformGizmo dragGizmo;
     private String message="";
     private int left(){return Math.min(112,Math.max(70,width/6));}
     private int right(){return Math.min(180,Math.max(112,width/4));}
@@ -108,9 +114,12 @@ final class ModelWorkspace extends Screen {
     private PreviewRenderer.Camera camera(){return new PreviewRenderer.Camera(yaw,pitch,zoom,panX,panY);}
 
     ModelWorkspace(Screen parent,ProjectStore store,String namespace,String source,BufferedImage texture,
+                   JsonObject guides,StructureSize guideSize,
                    Consumer<String> apply) throws FormzException {
         super(Component.literal("Model Workspace"));
         this.parent=parent;this.store=store;this.namespace=namespace;this.texture=texture;this.apply=apply;
+        this.guides=guides==null?null:guides.deepCopy();this.guideSize=guideSize;showGuides=guides!=null;
+        if(this.guides!=null){ShapeDocument.prepareBoxes(this.guides);ShapeDocument.prepareSeats(this.guides);}
         boolean bb=source!=null && source.toLowerCase(Locale.ROOT).endsWith(".bbmodel");
         blockbench=bb;
         if(source!=null && !source.isBlank() && !bb && !source.toLowerCase(Locale.ROOT).endsWith(".json"))
@@ -126,6 +135,10 @@ final class ModelWorkspace extends Screen {
         scene=document.scene(history.current());revision++;
         if(frame && !scene.mesh().triangles().isEmpty()) {
             bounds=scene.mesh().bounds();for(int i=0;i<3;i++) if(bounds[i+3]-bounds[i]<1e-5){bounds[i]-=.05;bounds[i+3]+=.05;}
+            if(showGuides && guideSize!=null) {
+                int[] dimensions={guideSize.width(),guideSize.height(),guideSize.depth()};
+                for(int i=0;i<3;i++){bounds[i]=Math.min(0,bounds[i]);bounds[i+3]=Math.max(dimensions[i],bounds[i+3]);}
+            }
             zoom=1;panX=panY=0;
         }
     }
@@ -155,15 +168,21 @@ final class ModelWorkspace extends Screen {
         catch(FormzException e){message=e.getMessage();}
     }
     @Override protected void init() {
-        int x=4, unit=Math.min(45,Math.max(20,(width-28)/7));
+        int x=4, unit=Math.min(45,Math.max(18,(width-36)/9));
         for(Tool t:Tool.values()) {
-            String label=switch(t){case SELECT->"Select";case MOVE->"Move";case SIZE->"Size";case ROTATE->"Rotate";};
+            String label=switch(t){case SELECT->"Select";case MOVE->"Move";case SIZE->"Size";case PIVOT->"Pivot";case ROTATE->"Rotate";};
             int w=unit;
             button(label,x,27,w,t==tool,()->{tool=t;clearWidgets();init();});x+=w+3;
         }
         button("Grid",x,27,unit,grid,()->{grid=!grid;clearWidgets();init();});x+=unit+3;
         button("Frame",x,27,unit,false,()->rebuild(true));x+=unit+3;
-        if(x+24<=width)button("UV",x,27,Math.min(30,width-x-4),uvMode,()->{uvMode=!uvMode;clearWidgets();init();});
+        if(x+24<=width) {
+            int uvWidth=Math.min(30,width-x-4);
+            button("UV",x,27,uvWidth,uvMode,()->{uvMode=!uvMode;clearWidgets();init();});x+=uvWidth+3;
+            if(guides!=null && x+40<=width)button("Shapes",x,27,40,showGuides,()->{
+                showGuides=!showGuides;rebuild(true);
+            });
+        }
         button("Undo",4,4,42,false,()->{history.undo();selected=-1;rebuild(false);});
         button("Redo",49,4,42,false,()->{history.redo();selected=-1;rebuild(false);});
         button("Save copy",94,4,66,true,this::save);
@@ -208,19 +227,19 @@ final class ModelWorkspace extends Screen {
                 return;
             }
             var tr=document.transform(history.current(),selected);
-            double[][] values={tr.position(),tr.size(),tr.rotation()};
+            double[][] values={tr.position(),tr.size(),document.pivot(history.current(),selected),tr.rotation()};
             int cell=Math.max(20,(panelWidth()-8)/3);
-            for(int r=0;r<3;r++) for(int a=0;a<3;a++) {
-                EditBox b=new EditBox(font,rx()+6+a*(cell+2),vy()+33+r*34,cell,18,Component.literal("XYZ".substring(a,a+1)));
+            for(int r=0;r<4;r++) for(int a=0;a<3;a++) {
+                EditBox b=new EditBox(font,rx()+6+a*(cell+2),vy()+27+r*30,cell,18,Component.literal("XYZ".substring(a,a+1)));
                 b.setMaxLength(12);b.setValue(String.format(Locale.ROOT,"%.4f",values[r][a]).replaceAll("0+$","").replaceAll("\\.$",""));
                 inputs[r][a]=b;addRenderableWidget(b);
             }
-            button("Apply transform",rx()+6,vy()+121,panelWidth(),false,this::applyTransform);
+            button("Apply transform",rx()+6,vy()+139,panelWidth(),false,this::applyTransform);
             int half=(panelWidth()-3)/2;
-            button("Copy",rx()+6,vy()+144,half,false,()->{
+            button("Copy",rx()+6,vy()+161,half,false,()->{
                 JsonObject next=history.current();try{selected=document.duplicate(next,selected);mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
-            button("Delete",rx()+9+half,vy()+144,half,false,()->{
+            button("Delete",rx()+9+half,vy()+161,half,false,()->{
                 JsonObject next=history.current();try{document.remove(next,selected);selected=-1;mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
         } catch(FormzException e){message=e.getMessage();}
@@ -228,10 +247,11 @@ final class ModelWorkspace extends Screen {
     private void select(int index){selected=index;faceIndex=0;confirmDiscard=false;clearWidgets();init();}
     private void applyTransform() {
         try {
-            double[][] v=new double[3][3];
-            for(int r=0;r<3;r++)for(int a=0;a<3;a++)v[r][a]=Double.parseDouble(inputs[r][a].getValue());
+            double[][] v=new double[4][3];
+            for(int r=0;r<4;r++)for(int a=0;a<3;a++)v[r][a]=Double.parseDouble(inputs[r][a].getValue());
             JsonObject next=history.current();
-            document.transform(next,selected,new CubeModelDocument.Transform(v[0],v[1],v[2]));mutate(next);
+            document.transform(next,selected,new CubeModelDocument.Transform(v[0],v[1],v[3]));
+            document.pivot(next,selected,v[2]);mutate(next);
         } catch(Exception e){message=e.getMessage()==null?"Invalid transform":e.getMessage();}
     }
     private void save() {
@@ -252,33 +272,21 @@ final class ModelWorkspace extends Screen {
     private PreviewRenderer.Point project(double x,double y,double z) {
         var view=preview.view();return view==null?null:view.project(x,y,z);
     }
-    private double[][] axes() {
+    private TransformGizmo gizmo() {
         try {
             if(selected<0 || preview.view()==null)return null;
             var t=document.transform(history.current(),selected);double[] p=t.position(),s=t.size();
-            double x=(p[0]+s[0]/2)/16,y=(p[1]+s[1]/2)/16,z=(p[2]+s[2]/2)/16;
-            double len=40/preview.view().scale();
-            var o=project(x,y,z);var a=project(x+len,y,z);var b=project(x,y+len,z);var c=project(x,y,z+len);
-            return new double[][]{{o.x(),o.y()},{a.x(),a.y()},{b.x(),b.y()},{c.x(),c.y()}};
+            double[] c=tool==Tool.ROTATE || tool==Tool.PIVOT?document.pivot(history.current(),selected):p.clone();
+            if(tool!=Tool.ROTATE && tool!=Tool.PIVOT)for(int i=0;i<3;i++)c[i]+=s[i]/2;
+            return new TransformGizmo(preview.view(),c[0]/16,c[1]/16,c[2]/16,40);
         } catch(Exception e){return null;}
-    }
-    private int axisAt(double x,double y) {
-        var a=axes();if(a==null || tool==Tool.SELECT)return -1;
-        int best=-1;double dist=9;
-        for(int i=1;i<=3;i++) {
-            double dx=a[i][0]-a[0][0],dy=a[i][1]-a[0][1],l=dx*dx+dy*dy;
-            if(l<1)continue;
-            double t=Math.max(.2,Math.min(1,((x-vx()-a[0][0])*dx+(y-vy()-a[0][1])*dy)/l));
-            double d=Math.hypot(x-vx()-a[0][0]-t*dx,y-vy()-a[0][1]-t*dy);
-            if(d<dist){dist=d;best=i-1;}
-        }
-        return best;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice) {
         if(!inside(e.x(),e.y()) || preview.view()==null)return super.mouseClicked(e,twice);
         startX=lastX=e.x();startY=lastY=e.y();
         if(e.button()==InputConstants.MOUSE_BUTTON_LEFT) {
-            dragAxis=axisAt(e.x(),e.y());
+            dragGizmo=gizmo();
+            dragAxis=dragGizmo==null || tool==Tool.SELECT?-1:dragGizmo.pick(e.x()-vx(),e.y()-vy(),tool==Tool.ROTATE,7);
             if(dragAxis>=0) {dragStart=history.current();history.beginGesture();dragTransform=true;return true;}
             int pick=preview.pick(e.x()-vx(),e.y()-vy());selected=pick;faceIndex=0;
             clearWidgets();init();
@@ -290,11 +298,8 @@ final class ModelWorkspace extends Screen {
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
         if(dragTransform) {
-            var a=axes();if(a==null)return true;
-            double ax=a[dragAxis+1][0]-a[0][0],ay=a[dragAxis+1][1]-a[0][1],len=ax*ax+ay*ay;
-            if(len<1)return true;
-            double amount=((e.x()-startX)*ax+(e.y()-startY)*ay)/len;
-            double units=amount*40/preview.view().scale()*16;
+            if(dragGizmo==null)return true;
+            double units=dragGizmo.move(dragAxis,e.x()-startX,e.y()-startY)*16;
             units=Math.round(units*(e.hasShiftDown()?1:4))/(e.hasShiftDown()?1:4);
             try {
                 var t=document.transform(dragStart,selected);double[] p=t.position().clone(),s=t.size().clone(),r=t.rotation().clone();
@@ -302,16 +307,19 @@ final class ModelWorkspace extends Screen {
                 if(tool==Tool.SIZE)s[dragAxis]=Math.max(.25,s[dragAxis]+units);
                 if(tool==Tool.ROTATE) {
                     if(!blockbench)Arrays.fill(r,0);
-                    r[dragAxis]=Math.max(-360,Math.min(360,r[dragAxis]+Math.round((e.x()-startX)*2)));
+                    double angle=dragGizmo.rotation(dragAxis,startX-vx(),startY-vy(),e.x()-vx(),e.y()-vy());
+                    r[dragAxis]=Math.max(-360,Math.min(360,r[dragAxis]+Math.round(angle/(e.hasShiftDown()?1:5))*(e.hasShiftDown()?1:5)));
                 }
-                JsonObject next=dragStart.deepCopy();document.transform(next,selected,new CubeModelDocument.Transform(p,s,r));
+                JsonObject next=dragStart.deepCopy();
+                if(tool==Tool.PIVOT) {double[] pivot=document.pivot(dragStart,selected);pivot[dragAxis]+=units;document.pivot(next,selected,pivot);}
+                else document.transform(next,selected,new CubeModelDocument.Transform(p,s,r));
                 var updated=document.scene(next);history.updateGesture(next);scene=updated;revision++;message="";
             } catch(Exception ex){message=ex.getMessage()==null?"Invalid transform":ex.getMessage();}
             return true;
         }
         if(dragView) {
             if(pan){panX+=e.x()-lastX;panY+=e.y()-lastY;}
-            else {yaw+=(e.x()-lastX)*.6;pitch=Math.max(-85,Math.min(85,pitch+(e.y()-lastY)*.6));}
+            else {yaw-=(e.x()-lastX)*.6;pitch=Math.max(-85,Math.min(85,pitch+(e.y()-lastY)*.6));}
             lastX=e.x();lastY=e.y();return true;
         }
         return super.mouseDragged(e,dx,dy);
@@ -375,21 +383,28 @@ final class ModelWorkspace extends Screen {
         g.text(font,"OUTLINER",5,listY()-13,0xFF9CAEBF,false);
         g.text(font,uvMode?"FACE UV":"TRANSFORM",rx()+6,vy()+5,0xFF9CAEBF,false);
         if(selected>=0 && !uvMode) {
-            String[] labels={"Position","Size","Rotation"};
-            for(int r=0;r<3;r++)g.text(font,labels[r],rx()+6,vy()+22+r*34,0xFFCDD9E5,false);
+            String[] labels={"Position","Size","Pivot Point","Rotation"};
+            for(int r=0;r<4;r++)g.text(font,labels[r],rx()+6,vy()+16+r*30,0xFFCDD9E5,false);
         } else if(selected<0) g.text(font,"No Selection",rx()+6,vy()+28,0xFF9CAEBF,false);
         else if(uvMode) g.text(font,"U1 / V1 / U2 / V2",rx()+6,vy()+44,0xFF9CAEBF,false);
         if(scene!=null) {
             g.enableScissor(vx(),vy(),vx()+vw(),vy()+vh());
             preview.draw(g,vx(),vy(),vw(),vh(),bounds,camera(),scene.mesh(),texture,StructureSize.SINGLE,
                     "model-"+revision,selected,true,grid,scene.elementIds());
-            var axes=axes();
-            if(axes!=null && tool!=Tool.SELECT) {
+            if(showGuides)ShapeGuides.draw(g,preview.view(),vx(),vy(),guides,guideSize);
+            var gizmo=gizmo();
+            if(gizmo!=null && tool!=Tool.SELECT) {
                 int[] colors={0xFFE55B59,0xFF66C979,0xFF5999F0};
-                for(int i=1;i<=3;i++) {
-                    double x=vx()+axes[i][0],y=vy()+axes[i][1];
-                    segment(g,vx()+axes[0][0],vy()+axes[0][1],x,y,colors[i-1]);
-                    g.fill((int)x-3,(int)y-3,(int)x+4,(int)y+4,colors[i-1]);
+                for(int i=0;i<3;i++) {
+                    if(tool==Tool.ROTATE) {
+                        var prev=gizmo.ring(i,0);
+                        for(int j=1;j<=64;j++) {var p=gizmo.ring(i,j*Math.PI/32);
+                            segment(g,vx()+prev.x(),vy()+prev.y(),vx()+p.x(),vy()+p.y(),colors[i]);prev=p;}
+                    } else {
+                        var o=gizmo.center();var p=gizmo.axis(i);double x=vx()+p.x(),y=vy()+p.y();
+                        segment(g,vx()+o.x(),vy()+o.y(),x,y,colors[i]);
+                        g.fill((int)x-3,(int)y-3,(int)x+4,(int)y+4,colors[i]);
+                    }
                 }
             }
             g.disableScissor();
