@@ -57,7 +57,8 @@ The Studio model tools cover cube-based edits and common pack tasks. They do not
 
 - **Content Editor:** Basic provides a five-step workflow; Advanced exposes behavior and structure settings; Expert exposes namespace and ID fields. Name and description are edited in Basic.
 - **3D preview:** orbit with left-drag, pan with right-drag, and zoom with the wheel.
-- **Furniture, block, and seat shapes:** edit collision, selection, interaction, and seat data in a separate 3D workspace. Apply sends the draft back to the content editor.
+- **Collision Manager:** each block or furniture definition keeps one visual model and a list of independent, named collision boxes. Edit and enable them separately in the 3D workspace; Apply returns the draft to the content editor.
+- **Seats and other shapes:** seat points, selection, and interaction shapes remain separate from collision definitions.
 - **Model Editor:** edit supported cube models with an outliner, Select/Move/Size/Pivot/Rotate tools, Grid/Frame/UV/Shapes controls, and numeric transform fields. UV mode edits face UV coordinates.
 - Undo and Redo are available in the editors. Model Editor’s **Save Copy** writes a new model asset so the source model is left in place.
 - Parts selection can inspect model parts and select seats or hitboxes. Editing a mesh part’s baked geometry remains a source-model task.
@@ -67,7 +68,7 @@ The Studio model tools cover cube-based edits and common pack tasks. They do not
 - Furniture supports seats, multiple seat points, occupancy limits, and optional Body Lock camera behavior.
 - Items support configured `on_use` and `on_attack` actions and cooldowns.
 - Blocks and furniture can use dimensions from 1 to 6 blocks on each axis. Placement checks the structure footprint. A structure repeats the same local model and shapes in each cell.
-- Legacy collision boxes and named hitboxes are supported. Collision boxes can span the configured structure dimensions, up to 6 × 6 × 6.
+- Named collision boxes are independently saved under one block definition and can span its configured structure dimensions, up to 6 × 6 × 6. Runtime converts the enabled boxes into the block's voxel collision shape; it does not register one block per box. Legacy `collision` arrays are migrated when opened in the Collision Manager.
 
 ### Integration and permissions
 
@@ -162,7 +163,10 @@ Example furniture definition for a three-cell-wide piece:
   "model": "models/example_chair.json",
   "texture": "textures/example_chair.png",
   "dimensions": { "width": 3, "height": 1, "depth": 1 },
-  "collision": [[0, 0, 0, 3, 1, 1]],
+  "collisions": [
+    { "id": "seat", "box": [0, 0.4, 0, 3, 0.7, 1], "enabled": true },
+    { "id": "legs", "box": [0.2, 0, 0.2, 2.8, 0.4, 0.8], "enabled": true }
+  ],
   "sitting": {
     "enabled": true,
     "points": [
@@ -182,6 +186,7 @@ Supported definition fields include:
 | `dimensions` | Blocks, furniture | `width`, `height`, `depth`; each is 1–6 and defaults to 1. |
 | `height` | Blocks, furniture | `FULL_BLOCK` or `HALF_BLOCK`. |
 | `collision` | Blocks, furniture | Array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes inside the declared dimensions; maximum 216 boxes. |
+| `collisions` | Blocks, furniture | Up to 216 named boxes in one content definition: `{ "id", "box", "enabled", "rotation" }`. Each `box` is `[minX,minY,minZ,maxX,maxY,maxZ]` in structure coordinates. Disabled boxes are saved but not registered at runtime. Takes precedence over legacy `collision`. |
 | `hitbox` | Blocks, furniture | Legacy single interaction/selection box. |
 | `hitboxes` | Blocks, furniture | Up to 32 named per-cell boxes with `id`, `type`, `box`, and optional `rotation`, `offset`, and `enabled`. Types: `COLLISION`, `INTERACTION`, `SELECTION`, `CUSTOM`. Rotated bounds must remain inside one cell. |
 | `sitting` | Blocks, furniture | Optional `enabled`, `points` (up to 8), legacy `positions`/`position`, and `max_occupants`. Seat points can include `rotation`, `range`, `priority`, `occupancy_limit`, `interaction_box`, `enabled`, and `default`. |

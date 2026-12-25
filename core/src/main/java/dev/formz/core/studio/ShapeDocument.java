@@ -54,6 +54,80 @@ public final class ShapeDocument {
         }
         if(!selection && list.size()<32)box(list,"SELECTION",root.has("hitbox")?root.getAsJsonArray("hitbox"):full);
     }
+    /** Migrate legacy collision arrays into a dedicated, named collection. */
+    public static void prepareCollisions(JsonObject root,StructureSize size) {
+        if(root.has("collisions")) {
+            root.remove("collision");
+            if(root.has("hitboxes")) {
+                JsonArray keep=new JsonArray();
+                for(var e:root.getAsJsonArray("hitboxes")) {
+                    JsonObject h=e.getAsJsonObject();
+                    if(!"COLLISION".equals(h.has("type")?h.get("type").getAsString():""))keep.add(h.deepCopy());
+                }
+                root.add("hitboxes",keep);
+            }
+            return;
+        }
+        JsonArray collisions=new JsonArray();
+        boolean hadLegacyCollision=root.has("collision");
+        if(root.has("collision")) {
+            for(var e:root.getAsJsonArray("collision")) addCollision(collisions,"collision_"+(collisions.size()+1),e.getAsJsonArray(),true);
+            root.remove("collision");
+        }
+        if(root.has("hitboxes")) {
+            JsonArray hitboxes=root.getAsJsonArray("hitboxes"),keep=new JsonArray();
+            for(var e:hitboxes) {
+                JsonObject h=e.getAsJsonObject();
+                if("COLLISION".equals(h.has("type")?h.get("type").getAsString():"")) {
+                    addCollision(collisions,h.get("id").getAsString(),h.getAsJsonArray("box"),!h.has("enabled")||h.get("enabled").getAsBoolean());
+                    JsonObject migrated=collisions.get(collisions.size()-1).getAsJsonObject();
+                    if(h.has("rotation"))migrated.add("rotation",h.get("rotation").deepCopy());
+                    if(h.has("offset")) {
+                        JsonArray b=migrated.getAsJsonArray("box"),off=h.getAsJsonArray("offset");
+                        for(int i=0;i<3;i++){double delta=off.get(i).getAsDouble();b.set(i,new com.google.gson.JsonPrimitive(b.get(i).getAsDouble()+delta));b.set(i+3,new com.google.gson.JsonPrimitive(b.get(i+3).getAsDouble()+delta));}
+                    }
+                } else keep.add(h.deepCopy());
+            }
+            root.add("hitboxes",keep);
+        }
+        if(collisions.isEmpty()&&!hadLegacyCollision) {
+            JsonArray full=vector(0,0,0,size.width(),collisionHeight(root,size),size.depth());
+            addCollision(collisions,"collision_1",full,true);
+        }
+        root.add("collisions",collisions);
+    }
+    private static void addCollision(JsonArray list,String name,JsonArray box,boolean enabled) {
+        JsonObject c=new JsonObject();c.addProperty("id",uniqueId(list,name));c.add("box",box.deepCopy());
+        c.addProperty("enabled",enabled);list.add(c);
+    }
+    private static String uniqueId(JsonArray list,String base) {
+        var ids=new HashSet<String>();for(var e:list)if(e.isJsonObject()&&e.getAsJsonObject().has("id"))ids.add(e.getAsJsonObject().get("id").getAsString());
+        if(!ids.contains(base))return base;int i=2;while(ids.contains(base+"_"+i))i++;return base+"_"+i;
+    }
+    public static int addCollision(JsonObject root,StructureSize size) {
+        JsonArray list=root.getAsJsonArray("collisions");
+        if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");
+        JsonObject c=new JsonObject();c.addProperty("id",uniqueId(list,"collision"));
+        c.add("box",vector(0,0,0,Math.min(1,size.width()),Math.min(1,collisionHeight(root,size)),Math.min(1,size.depth())));
+        c.addProperty("enabled",true);list.add(c);return list.size()-1;
+    }
+    public static int duplicateCollision(JsonObject root,int index) {
+        JsonArray list=root.getAsJsonArray("collisions");if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");
+        JsonObject copy=list.get(index).getAsJsonObject().deepCopy();copy.addProperty("id",uniqueId(list,copy.get("id").getAsString()+"_copy"));
+        list.add(copy);return list.size()-1;
+    }
+    public static void setCollision(JsonObject c,double[] t,StructureSize size,double maxHeight) throws FormzException {
+        for(double n:t)if(!Double.isFinite(n))throw new FormzException("Enter finite values.");
+        if(Math.abs(t[6])>360||t[3]<=0||t[4]<=0||t[5]<=0)throw new FormzException("Size must be positive and rotation within 360 degrees.");
+        Box box=new Box(t[0],t[1],t[2],t[0]+t[3],t[1]+t[4],t[2]+t[5]);
+        Box bounds=new HitboxConfig("preview",HitboxConfig.Kind.COLLISION,box,t[6],0,0,0,true).bounds();
+        if(bounds.minX() < -1e-9||bounds.minY() < -1e-9||bounds.minZ() < -1e-9||bounds.maxX()>size.width()+1e-9||bounds.maxY()>maxHeight+1e-9||bounds.maxZ()>size.depth()+1e-9)
+            throw new FormzException("Collision must fit inside the declared structure dimensions.");
+        c.add("box",vector(t[0],t[1],t[2],t[0]+t[3],t[1]+t[4],t[2]+t[5]));c.addProperty("rotation",t[6]);
+    }
+    private static double collisionHeight(JsonObject root,StructureSize size) {
+        return size.height()*(root.has("height")&&root.get("height").getAsString().equals("HALF_BLOCK")?.5:1);
+    }
     public static int addBox(JsonObject root,String type) {
         JsonArray list=array(root,"hitboxes");
         if(list.size()>=32)throw new IllegalArgumentException("Maximum 32 boxes.");

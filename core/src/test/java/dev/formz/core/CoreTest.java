@@ -72,6 +72,43 @@ public class CoreTest {
     }
 
     @Test
+    public void namedCollisionDefinitionsLoadIndependentlyForOneMultiCellBlock() throws Exception {
+        var root=Json.parseObject("{\"id\":\"chair\",\"name\":\"Chair\",\"model\":\"chair.json\",\"dimensions\":{\"width\":3,\"height\":2,\"depth\":3}}","test");
+        var collisions=new com.google.gson.JsonArray();
+        for(int i=0;i<10;i++) {
+            var c=new com.google.gson.JsonObject();c.addProperty("id","part_"+i);
+            double x=i%3,z=(i/3)%3;c.add("box",dev.formz.core.studio.ShapeDocument.vector(x,.25,z,x+.5,.75,z+.5));
+            c.addProperty("enabled",i!=4);collisions.add(c);
+        }
+        root.add("collisions",collisions);
+        var original=DefinitionParser.block(root);
+        assertEquals("chair",original.id());assertEquals(9,original.collision().size());
+        assertEquals(2.5,original.collision().get(2).maxX(),0);
+        assertEquals(2.5,original.collision().get(7).maxZ(),0);
+        var reloaded=DefinitionParser.block(Json.parseObject(root.toString(),"reload"));
+        assertEquals(original.collision(),reloaded.collision());
+        assertEquals(9,reloaded.collision().size()); // the disabled definition remains in JSON but is not registered
+        assertEquals("part_9",Json.parseObject(root.toString(),"reload").getAsJsonArray("collisions").get(9).getAsJsonObject().get("id").getAsString());
+    }
+
+    @Test
+    public void collisionCountsOneThreeSixAndTenRemainOneBlock() throws Exception {
+        for(int count:new int[]{1,3,6,10}) {
+            var root=Json.parseObject("{\"id\":\"one_block\",\"name\":\"One Block\",\"model\":\"one.json\"}","test");
+            var collisions=new com.google.gson.JsonArray();
+            for(int i=0;i<count;i++) {
+                var c=new com.google.gson.JsonObject();c.addProperty("id","collision_"+i);
+                double x=(i%5)*.18,z=(i/5)*.35;
+                c.add("box",dev.formz.core.studio.ShapeDocument.vector(x,.1,z,x+.12,.3,z+.12));collisions.add(c);
+            }
+            root.add("collisions",collisions);
+            ContentDefinition.Block block=DefinitionParser.block(root);
+            assertEquals("one_block",block.id());assertEquals(count,block.collision().size());
+            assertEquals("one.json",block.model());
+        }
+    }
+
+    @Test
     public void boxRotatesAroundTheBlockCentre() {
         Box north = new Box(0, 0, 0, 1, 1, 0.25);
         assertEquals(new Box(0.75, 0, 0, 1, 1, 1), north.rotate(1));

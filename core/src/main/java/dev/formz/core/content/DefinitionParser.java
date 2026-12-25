@@ -75,6 +75,7 @@ public final class DefinitionParser {
             HitboxConfig.Kind kind;
             try { kind=HitboxConfig.Kind.valueOf(Json.string(h,"type")); }
             catch(IllegalArgumentException invalid) { throw new FormzException("Unknown hitbox type for "+id); }
+            if(o.has("collisions")&&kind==HitboxConfig.Kind.COLLISION)continue;
             Box b=box(h.get("box"),HeightMode.FULL_BLOCK,"hitbox "+id);
             double[] offset=h.has("offset")?Json.vector(h.get("offset"),3,"offset"):new double[3];
             HitboxConfig config=new HitboxConfig(id,kind,b,Json.number(h,"rotation",0,-360,360),
@@ -161,6 +162,28 @@ public final class DefinitionParser {
     }
 
     private static List<Box> collision(JsonObject o, HeightMode height, StructureSize size) throws FormzException {
+        if(o.has("collisions")) {
+            JsonArray named=Json.array(o,"collisions");
+            if(named.size()>216)throw new FormzException("At most 216 collision boxes are allowed");
+            List<Box> result=new ArrayList<>();Set<String> ids=new java.util.HashSet<>();
+            for(JsonElement element:named) {
+                if(!element.isJsonObject())throw new FormzException("Each collision must be an object");
+                JsonObject c=element.getAsJsonObject();String id=requireId(Json.string(c,"id"));
+                if(!ids.add(id))throw new FormzException("Duplicate collision ID: "+id);
+                if(!Json.bool(c,"enabled",true))continue;
+                double[] v=Json.vector(c.get("box"),6,"collision "+id);
+                boolean ordered=v[0]<v[3]&&v[1]<v[4]&&v[2]<v[5];
+                Box raw=new Box(v[0],v[1],v[2],v[3],v[4],v[5]);
+                HitboxConfig rotated=new HitboxConfig(id,HitboxConfig.Kind.COLLISION,raw,
+                        Json.number(c,"rotation",0,-360,360),0,0,0,true);
+                Box bounds=rotated.bounds();
+                boolean inside=bounds.minX()>=0&&bounds.minY()>=0&&bounds.minZ()>=0
+                        &&bounds.maxX()<=size.width()&&bounds.maxY()<=size.height()*height.height()&&bounds.maxZ()<=size.depth();
+                if(!ordered||!inside)throw new FormzException("Collision "+id+" must fit inside the declared structure dimensions");
+                result.add(bounds);
+            }
+            return List.copyOf(result);
+        }
         if (!o.has("collision")) return List.of(new Box(0, 0, 0, size.width(), size.height() * height.height(), size.depth()));
         JsonArray array = Json.array(o, "collision");
         if (array.size() > 216) throw new FormzException("At most 216 collision boxes are allowed");

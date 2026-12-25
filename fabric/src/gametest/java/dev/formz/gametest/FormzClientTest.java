@@ -17,9 +17,13 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -61,6 +65,15 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitTicks(200);
             require(context.computeOnClient(client -> FormzContent.entries().stream()
                     .anyMatch(e -> e.packId().equals("live_pack"))), "the new pack was not loaded");
+            require(context.computeOnClient(c->FormzContent.entries().stream()
+                    .filter(e->e.packId().equals("live_pack")&&e.id().equals("z_collision_test")).count())==1,
+                    "Multiple collisions created duplicate content entries");
+            int runtimeBoxes=context.computeOnClient(c->{
+                var entry=FormzContent.entries().stream().filter(e->e.packId().equals("live_pack")&&e.id().equals("z_collision_test")).findFirst().orElseThrow();
+                var block=((BlockItem)entry.item()).getBlock();
+                return block.defaultBlockState().getCollisionShape(c.level,BlockPos.ZERO,CollisionContext.empty()).toAabbs().size();
+            });
+            require(runtimeBoxes==9,"Runtime did not preserve 9 enabled independent collision shapes: "+runtimeBoxes);
             context.runOnClient(client -> ((FormzScreen) client.gui.screen()).selectTab("live_pack"));
             context.waitTicks(5);
             context.takeScreenshot("2_menu_after_reload");
@@ -68,11 +81,11 @@ public class FormzClientTest implements FabricClientGameTest {
             click(context, 0);
             context.waitTicks(10);
             String added = heldInHotbar(world, 1);
-            require(added.equals("formz:slot_000"), "the new content should use slot 0, got " + added);
+            require(added.startsWith("formz:slot_"), "the newly loaded content did not receive a runtime slot: " + added);
 
             context.runOnClient(client -> client.gui.setScreen(null));
             world.getServer().runCommand("tp @a 0.5 -60 0.5 0 30");
-            world.getServer().runCommand("setblock -1 -60 3 formz:slot_000[facing=north]");
+            world.getServer().runCommand("setblock -1 -60 3 "+added+"[facing=north]");
             world.getServer().runCommand("setblock 1 -60 3 formz:modern_furniture.wooden_chair[facing=north]");
             context.waitTicks(60);
             context.takeScreenshot("3_world");
@@ -250,9 +263,9 @@ public class FormzClientTest implements FabricClientGameTest {
             require(detected.has("collision") && detected.getAsJsonArray("collision").size()==1,
                     "Detect collision did not write one collision box");
             studioButton(context,"Basic",false);
-            studioButton(context,"Edit collision & selection",false);
-            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision & Selection")),
-                    "Shape workspace did not open");
+            studioButton(context,"Collision manager",false);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision Manager")),
+                    "Collision manager did not open");
             assertResponsive(context);
             context.waitTicks(5);
             context.takeScreenshot("10_shape_workspace");
@@ -263,7 +276,22 @@ public class FormzClientTest implements FabricClientGameTest {
                 throw new AssertionError("Shape position input missing");
             });
             studioButton(context,"Apply transform",false);
+            studioButton(context,"Duplicate",false);
+            studioButton(context,"Rename collision",false);
+            for(int i=0;i<17;i++)studioButton(context,"+ Add",false);
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                screen.mouseScrolled(10,110,0,-1);
+            });
+            require(context.computeOnClient(c->readInt(c.gui.screen(),"first"))>0,
+                    "Collision list mouse-wheel scrolling did not advance");
+            context.takeScreenshot("10_collision_manager_multiple");
             studioButton(context,"Apply",false);
+            var multiCollisions=context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("collisions").deepCopy());
+            require(multiCollisions.size()>=19,"Collision manager did not preserve 10+ independent boxes");
+            var collisionIds=new java.util.HashSet<String>();
+            for(var value:multiCollisions)require(collisionIds.add(value.getAsJsonObject().get("id").getAsString()),
+                    "Collision IDs were duplicated");
             studioButton(context,"Next",true);
             studioButton(context,"Seats: Off",false);
             studioButton(context,"Edit seats in 3D",false);
@@ -280,8 +308,8 @@ public class FormzClientTest implements FabricClientGameTest {
             var saved=store.open(project);
             require(saved.getAsJsonObject("sitting").getAsJsonArray("points").size()==2,
                     "Studio did not save the second seat");
-            require(saved.getAsJsonArray("hitboxes").size()==3,
-                    "Studio did not save the edited shape");
+            require(saved.getAsJsonArray("collisions").size()>=19,
+                    "Studio did not save the independent collision definitions");
             require(saved.getAsJsonObject("dimensions").get("width").getAsInt()==2,
                     "Studio did not save the size controls");
             context.runOnClient(c->c.gui.setScreen(null));
@@ -498,13 +526,21 @@ public class FormzClientTest implements FabricClientGameTest {
     private static void addPack(Path packs) {
         try {
             Path pack = Files.createDirectories(packs.resolve("live_pack"));
-            for (String folder : new String[]{"furniture", "models", "textures"}) {
+            for (String folder : new String[]{"furniture", "blocks", "models", "textures"}) {
                 Files.createDirectories(pack.resolve(folder));
             }
             Files.writeString(pack.resolve("pack.json"), "{\"id\":\"live_pack\",\"name\":\"Live Pack\","
                     + "\"author\":\"test\",\"version\":\"1\",\"minecraft\":\"26.3\",\"formz\":\"0.1\"}");
             Files.writeString(pack.resolve("furniture/gold_sofa.json"), "{\"id\":\"gold_sofa\",\"name\":\"Gold Sofa\","
                     + "\"model\":\"models/sofa.json\",\"texture\":\"textures/gold.png\"}");
+            StringBuilder block=new StringBuilder("{\"id\":\"z_collision_test\",\"name\":\"Collision Test\",\"model\":\"models/sofa.json\",\"texture\":\"textures/gold.png\",\"collisions\":[");
+            for(int i=0;i<10;i++) {
+                if(i>0)block.append(',');double x=.04+(i%5)*.19,z=.05+(i/5)*.48;
+                block.append("{\"id\":\"shape_").append(i).append("\",\"box\":[")
+                        .append(x).append(",0.1,").append(z).append(',').append(x+.12).append(",0.3,").append(z+.12)
+                        .append("],\"enabled\":").append(i!=3).append('}');
+            }
+            block.append("]}");Files.writeString(pack.resolve("blocks/z_collision_test.json"),block.toString());
             Files.copy(packs.resolve("modern_furniture/models/sofa.json"), pack.resolve("models/sofa.json"));
             Files.copy(packs.resolve("decoration_blocks/textures/lantern_post.png"), pack.resolve("textures/gold.png"));
         } catch (IOException e) {

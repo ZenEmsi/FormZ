@@ -50,4 +50,22 @@ public class ShapeDocumentTest {
             }
         }
     }
+    @Test public void collisionManagerKeepsIndependentNamedBoxesInOneBlockDocument() throws Exception {
+        JsonObject root=new JsonObject();root.add("collision",new com.google.gson.JsonArray());
+        StructureSize size=new StructureSize(3,2,3);
+        ShapeDocument.prepareCollisions(root,size);
+        assertEquals(0,root.getAsJsonArray("collisions").size());
+        for(int i=0;i<10;i++)ShapeDocument.addCollision(root,size);
+        assertEquals(10,root.getAsJsonArray("collisions").size());
+        var first=root.getAsJsonArray("collisions").get(0).getAsJsonObject();
+        ShapeDocument.setCollision(first,new double[]{2,.5,1,1,.25,1,0},size,size.height());
+        assertEquals(3,first.getAsJsonArray("box").get(3).getAsDouble(),0);
+        int copy=ShapeDocument.duplicateCollision(root,0);
+        assertEquals(11,root.getAsJsonArray("collisions").size());
+        var duplicate=root.getAsJsonArray("collisions").get(copy).getAsJsonObject();
+        assertNotEquals(first.get("id").getAsString(),duplicate.get("id").getAsString());
+        root.getAsJsonArray("collisions").remove(copy);
+        assertEquals(10,root.getAsJsonArray("collisions").size());
+        assertEquals(2,root.getAsJsonArray("collisions").get(0).getAsJsonObject().getAsJsonArray("box").get(0).getAsDouble(),0);
+    }
 }

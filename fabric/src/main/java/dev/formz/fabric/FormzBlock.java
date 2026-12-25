@@ -73,12 +73,14 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
         Map<Direction, VoxelShape> interaction = new EnumMap<>(Direction.class);
         boolean global = collisionBoxes.stream().anyMatch(b ->
                 b.minX() < 0 || b.minY() < 0 || b.minZ() < 0 || b.maxX() > 1 || b.maxY() > 1 || b.maxZ() > 1);
-        structureCollision = global && boxes.stream().noneMatch(b -> b.kind() == HitboxConfig.Kind.COLLISION)
+        StructureSize dimensions=size();
+        boolean multi=dimensions.width()>1||dimensions.height()>1||dimensions.depth()>1;
+        structureCollision = (global||multi) && boxes.stream().noneMatch(b -> b.kind() == HitboxConfig.Kind.COLLISION)
                 ? List.copyOf(collisionBoxes) : List.of();
         for (int turn = 0; turn < TURNS.length; turn++) {
             outline.put(TURNS[turn], configured(boxes,HitboxConfig.Kind.SELECTION,turn,shape(hitbox.rotate(turn))));
             VoxelShape solid = Shapes.empty();
-            if (!global || structureCollision.isEmpty()) for (Box box : collisionBoxes)
+            if ((!global&&!multi) || structureCollision.isEmpty()) for (Box box : collisionBoxes)
                 if (box.minX() >= 0 && box.minY() >= 0 && box.minZ() >= 0
                         && box.maxX() <= 1 && box.maxY() <= 1 && box.maxZ() <= 1)
                     solid = Shapes.or(solid, shape(box.rotate(turn)));

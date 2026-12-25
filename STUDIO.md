@@ -143,12 +143,15 @@ creates a separate model asset.
 For blocks and furniture, the Shapes toggle overlays collision, selection
 and seat guides while moving model cubes.
 
-For blocks and furniture, **Edit collision & selection** opens the shape
-workspace from the Basic appearance step or Advanced properties. Add a box,
-choose its type, and use Move, Size or Rotate to adjust it over the model.
-The transform fields support precise values. Rotated boxes show their
-axis-aligned game bounds in amber. Shapes are cell-local and repeat across
-the structure. The preview draws up to 64 cells of a large structure.
+For blocks and furniture, **Collision manager** opens a dedicated collision
+workspace from the Basic appearance step or Advanced properties. Add, remove,
+duplicate, rename, enable or disable independent collision definitions. The
+list scrolls with the mouse wheel; select a row to edit position and size, or
+use Move, Size and Rotate in the preview. Coordinates are relative to the
+whole declared structure, up to 6 × 6 × 6. Enabled boxes are combined into one
+runtime block collision shape; they do not add blocks or visual models.
+Older `collision` arrays and collision entries in `hitboxes` are migrated
+when the manager opens. The preview draws up to 64 cells of a large structure.
 
 Use **Edit seats in 3D** to add and position independent seats, set their
 rotation and range, enable or disable them, and choose the default. The

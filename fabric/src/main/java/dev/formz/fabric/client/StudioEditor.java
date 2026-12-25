@@ -372,8 +372,8 @@ final class StudioEditor extends Screen {
             button("Height: "+(value(f("height","text")).equals("HALF_BLOCK")?"Half block":"Full block"),x,y-panelScroll,w,()->{
                 String h=value(f("height","text"));change(f("height","text"),h.equals("HALF_BLOCK")?"FULL_BLOCK":"HALF_BLOCK");refresh();});y+=25;
             panelField(f("sound","text"),"Block sound",x,y,w);y+=47;
-            button("Detect collision",x,y-panelScroll,w,()->{detectCollision(true);refresh();},"Fit collision to model bounds.");y+=24;
-            button("Edit collision & selection",x,y-panelScroll,w,()->openShapes(false));y+=24;
+            button("Detect collision",x,y-panelScroll,w,()->{detectCollision(true);refresh();},"Replace collision definitions with one box fitted to the model.");y+=24;
+            button("Collision manager",x,y-panelScroll,w,()->openShapes(false));y+=24;
             button("Shape details",x,y-panelScroll,w,()->minecraft.gui.setScreen(new HitboxEditor()));y+=34;
             boolean enabled=seatsEnabled();
             button(enabled?"Seats: On":"Seats: Off",x,y-panelScroll,w,()->toggleSeats(!enabled));y+=24;
@@ -413,7 +413,7 @@ final class StudioEditor extends Screen {
                 sound.setValue(value(f("sound","text")));sound.setResponder(v->change(f("sound","text"),v));addRenderableWidget(sound);
             }
             button("Detect collision",x,140-offset,w,()->{ detectCollision(true); refresh(); },"Estimate collision boxes from the imported model.");
-            button("Edit collision & selection",x,164-offset,w,()->openShapes(false),"Move and resize shapes in the 3D viewport.");
+            button("Collision manager",x,164-offset,w,()->openShapes(false),"Manage independent collision boxes for this block.");
             button("Shape details",x,188-offset,w,()->minecraft.gui.setScreen(new HitboxEditor()));
         } else if(page==3) {
             button("Edit seats in 3D",x,82-offset,w,()->openShapes(true));
@@ -865,8 +865,8 @@ final class StudioEditor extends Screen {
             }
         }
         if(step==2 && kind!=ProjectStore.Kind.ITEM && !customSize)
-            button("Edit collision & selection",x,y+72,w,()->openShapes(false),
-                    "Check and adjust the shapes directly in 3D.");
+            button("Collision manager",x,y+72,w,()->openShapes(false),
+                    "Manage independent collision boxes for this block.");
         if(step==2 && kind==ProjectStore.Kind.ITEM) {
             String[] rarities={"common","uncommon","rare","epic"};
             String rarity=value(f("rarity","text")); if(rarity.isEmpty()) rarity="common";
@@ -1235,14 +1235,20 @@ final class StudioEditor extends Screen {
         if(!texture && kind!=ProjectStore.Kind.ITEM) generateCollision();
         message="Selected "+path;
     }
+    private boolean hasCollisionData(JsonObject root) {
+        if(root.has("collisions")||root.has("collision"))return true;
+        if(root.has("hitboxes"))for(var e:root.getAsJsonArray("hitboxes"))
+            if(e.getAsJsonObject().has("type")&&e.getAsJsonObject().get("type").getAsString().equals("COLLISION"))return true;
+        return false;
+    }
     private void generateCollision() {
         JsonObject next=history.current();
-        if(next.has("collision") || next.has("hitboxes")) return;
+        if(hasCollisionData(next)) return;
         detectCollision(false);
     }
     private void detectCollision(boolean replace) {
         JsonObject next=history.current();
-        if(!replace && (next.has("collision") || next.has("hitboxes"))) return;
+        if(!replace && hasCollisionData(next)) return;
         updatePreview();
         if(mesh==null) {message="Import a model before detecting collision.";return;}
         try {
@@ -1255,6 +1261,14 @@ final class StudioEditor extends Screen {
             var box=fitted.collision();
             JsonArray boxes=new JsonArray();
             boxes.add(vector(box.minX(),box.minY(),box.minZ(),box.maxX(),box.maxY(),box.maxZ()));
+            next.remove("collisions");next.remove("collision");
+            if(next.has("hitboxes")) {
+                JsonArray keep=new JsonArray();for(var e:next.getAsJsonArray("hitboxes")) {
+                    JsonObject hitbox=e.getAsJsonObject();
+                    if(!hitbox.has("type")||!hitbox.get("type").getAsString().equals("COLLISION"))keep.add(hitbox.deepCopy());
+                }
+                next.add("hitboxes",keep);
+            }
             next.add("collision",boxes);
         } catch(FormzException e) {message=e.getMessage();return;}
         replaceHistory(next); armed=false;
@@ -1554,6 +1568,15 @@ final class StudioEditor extends Screen {
                 if (data.has("hitbox")) box(g,Json.vector(data.get("hitbox"),6,"hitbox"),0xFFFFCC77);
                 if (data.has("collision")) for (var c:data.getAsJsonArray("collision"))
                     box(g,Json.vector(c,6,"collision"),0xFF70B9F0);
+                if(data.has("collisions")) for(var entry:data.getAsJsonArray("collisions")) {
+                    JsonObject collision=entry.getAsJsonObject();
+                    if(collision.has("enabled")&&!collision.get("enabled").getAsBoolean())continue;
+                    double[] v=Json.vector(collision.get("box"),6,"collision box");
+                    var config=new HitboxConfig(collision.get("id").getAsString(),HitboxConfig.Kind.COLLISION,
+                            new dev.formz.core.content.Box(v[0],v[1],v[2],v[3],v[4],v[5]),
+                            collision.has("rotation")?collision.get("rotation").getAsDouble():0,0,0,0,true);
+                    var b=config.bounds();box(g,new double[]{b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ()},0xFF70B9F0);
+                }
                 if(data.has("hitboxes")) {
                     int drawn=0,partIndex=0;
                     for(var e:data.getAsJsonArray("hitboxes")) {
