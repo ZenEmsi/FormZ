@@ -1,105 +1,332 @@
-# FormZ 0.1.0: engine core
+# FormZ
 
-**Early build.** The Fabric mod in `fabric/` loads the packs in `FormZ/pack/`: furniture, blocks and
-items. Needs Fabric API. Press **K** for the English FormZ menu. Choose a pack, filter its contents,
-and use the mouse wheel or drag the scrollbar to browse. Click an entry to take one, Shift-click to
-take one stack, or right-click to toggle its favorite. Press **F1** (or click `?`) for the menu tutorial.
-Operators can open Studio or reload packs from the top-right controls. Studio has a pack gallery,
-pack summary, and shared content/asset browser. The Studio editor only asks to discard after an actual edit.
+![FormZ project icon](fabric/src/main/resources/assets/formz/icon.png)
 
-- Right click a chair or sofa to sit; sneak to stand up. Body Lock keeps the body facing the seat and
-  limits the camera.
-- Items work: 3D model or flat texture, stack size, durability, rarity, cooldown, and actions on right
-  or left click. Try the Magic Wand, Crystal Orb, and the Chime Block.
+**A data-driven Minecraft mod for creating and managing custom items, blocks, and furniture.**
 
-New content added while playing uses one of 128 spare blocks, recorded in `FormZ/slots.json`; keep that
-file (and `item-slots.json`), or those placed blocks lose their content. Its hardness and sound stay at defaults until a restart.
-The engine in `core/` does not depend on Minecraft.
+[![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-58a64a)](https://www.minecraft.net/)
+[![Fabric](https://img.shields.io/badge/Mod%20loader-Fabric-dbd0a4)](https://fabricmc.net/)
+[![Build](https://github.com/ZenEmsi/FormZ/actions/workflows/build.yml/badge.svg)](https://github.com/ZenEmsi/FormZ/actions/workflows/build.yml)
 
-GitHub Actions builds both; the mod JAR is the `formz-mod` artifact of a successful run.
-To build the mod yourself: `cd fabric && gradle build` (Java 25, Gradle 9.6.0).
+FormZ loads content packs from the Minecraft game directory and provides an in-game browser and Studio for working with them. Pack definitions are JSON; models and textures are regular files inside each pack. FormZ includes a small Java engine, a Fabric integration, three example packs, and an in-game editor for supported content.
 
-On first start the mod installs the three example packs into `FormZ/pack/`. It never overwrites a
-pack, and `FormZ/examples-installed.txt` stops deleted examples from coming back.
+> **Project status:** FormZ is an early build targeting Minecraft 26.3 on Fabric. Check the [build workflow](https://github.com/ZenEmsi/FormZ/actions/workflows/build.yml) for the current CI result. Dedicated-server and multiplayer workflows have not been fully verified.
 
-## Status against the brief
+## Contents
 
-| Area | State |
-|---|---|
-| Pack loading, validation, `.formz` export and import | Tested (engine tests) |
-| Placing furniture and blocks with Java JSON models | Tested in the real client |
-| Sitting, standing up, seat freed when furniture breaks, Body Lock | Tested in the real client, one player |
-| Items: use, cooldown, durability value, potion effect | Tested in the real client |
-| `on_attack` actions, durability wear, heal, multiple seats, disconnect | Written, **not tested** |
-| Java API (`FormzApi.onUse`, `onAttack`) | `onUse` tested; `onAttack` not |
-| Multiplayer on a dedicated server, sharing packs with clients | **Not tested / not done** |
-| OBJ, glTF, Blockbench models in game (they show as a plain cube) | **Not done** |
-| Animations, block GUI and states, scripting, in-game editor, importers, pack manager, settings | **Not done** |
+- [About](#about)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Requirements and installation](#requirements-and-installation)
+- [Getting started](#getting-started)
+- [Pack format](#pack-format)
+- [Local files and configuration](#local-files-and-configuration)
+- [Compatibility and current limits](#compatibility-and-current-limits)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap and contributing](#roadmap-and-contributing)
+- [License and credits](#license-and-credits)
 
-The client test runs on GitHub Actions (`fabric/src/gametest/`).
+## About
 
-## Build and test the engine
+FormZ is for Minecraft players and pack authors who want to make custom content through editable definitions rather than hand-writing every generated game asset. It provides a workflow for organizing packs, defining items, blocks, and furniture, previewing supported models, and editing content in Minecraft.
 
-Needs JDK 21 or newer. With network access:
+The Studio model tools cover cube-based edits and common pack tasks. They do not replace Blender or another full 3D application: FormZ does not provide arbitrary mesh authoring, animation authoring, or a general-purpose material workflow.
 
-    gradle build
+## Features
 
-Offline, pointing at a folder holding Gson, JUnit 4 and Hamcrest jars:
+### Content creation
 
-    gradle --offline -PlocalLibs=/path/to/jars build
+- **Items:** model or texture, stack size, durability, rarity, cooldown, food options, and supported use or attack actions.
+- **Blocks:** model or texture, hardness, resistance, sound, dimensions, collision, selection and interaction shapes, and supported use actions.
+- **Furniture:** block-like content with multi-block dimensions, custom collision, seats, and optional Body Lock behavior.
+- Content definitions use stable `pack_id:content_id` identifiers.
+- Three example packs ship in the mod: `modern_furniture`, `fantasy_items`, and `decoration_blocks`.
 
-Verified with JDK 21 and Gradle 8.14.3 (offline form). No Gradle wrapper is included.
+### In-game menu and Studio
 
-## Check or package a pack
+- Open the FormZ browser with **K** by default. The key can be changed in Minecraft Controls.
+- Browse all packs or a selected pack; filter by All, Furniture, Blocks, Items, Favorites, or Recent; search by name, ID, or pack.
+- Take one item or a stack from the browser in Creative mode. Shift-clicking a placeable item takes one stack. Right-click an entry to toggle its favorite.
+- Press **F1** in the browser to show its tutorial.
+- Studio provides a pack gallery, pack overview, pack settings, content lists, asset lists, validation, import, and export.
+- Pack workspaces support search, sorting, multi-selection, and asset inspection. Referenced assets cannot be deleted through Studio.
+- Changes to an open pack can be reloaded in a singleplayer world. Reload is not an in-place registry update for an online server.
 
-Gson must be on the classpath (use `;` instead of `:` on Windows):
+### Editors
 
-    java -cp core/build/libs/core-0.1.0.jar:gson.jar dev.formz.core.Cli validate examples
-    java -cp ... dev.formz.core.Cli export examples/modern_furniture modern.formz
-    java -cp ... dev.formz.core.Cli import modern.formz path/to/FormZ/pack
+- **Content Editor:** Basic provides a five-step workflow; Advanced exposes behavior and structure settings; Expert exposes namespace and ID fields. Name and description are edited in Basic.
+- **3D preview:** orbit with left-drag, pan with right-drag, and zoom with the wheel.
+- **Furniture, block, and seat shapes:** edit collision, selection, interaction, and seat data in a separate 3D workspace. Apply sends the draft back to the content editor.
+- **Model Editor:** edit supported cube models with an outliner, Select/Move/Size/Pivot/Rotate tools, Grid/Frame/UV/Shapes controls, and numeric transform fields. UV mode edits face UV coordinates.
+- Undo and Redo are available in the editors. Model Editor’s **Save Copy** writes a new model asset so the source model is left in place.
+- Parts selection can inspect model parts and select seats or hitboxes. Editing a mesh part’s baked geometry remains a source-model task.
+
+### Runtime behavior
+
+- Furniture supports seats, multiple seat points, occupancy limits, and optional Body Lock camera behavior.
+- Items support configured `on_use` and `on_attack` actions and cooldowns.
+- Blocks and furniture can use dimensions from 1 to 6 blocks on each axis. Placement checks the structure footprint. A structure repeats the same local model and shapes in each cell.
+- Legacy collision boxes and named hitboxes are supported. Collision boxes can span the configured structure dimensions, up to 6 × 6 × 6.
+
+### Integration and permissions
+
+- The mod declares Fabric Loader and Fabric API dependencies and has main and client entry points.
+- The content browser’s Studio and Reload controls are available in singleplayer. On a multiplayer connection, Studio is shown to players whose command tree includes `gamemode` (operator-level access).
+- Taking content from the menu requires Creative mode.
+- Pack files are read from each game instance’s local game directory. FormZ does not synchronize pack files between server and clients.
+
+## Screenshots
+
+No in-game screenshots are currently checked into this repository. The project icon above is an icon, not a screenshot. Concept images are intentionally not presented as captures of the shipped interface. Add verified captures here when they are committed.
+
+## Requirements and installation
+
+### Requirements
+
+- Minecraft **26.3**
+- Fabric Loader **0.19.5 or newer**
+- Fabric API **0.170.0+26.3**
+- Java **25**
+
+### Install a built mod
+
+1. Install Minecraft 26.3 with a compatible Fabric Loader profile.
+2. Install the matching Fabric API build.
+3. Download the `formz-mod` artifact from a successful [GitHub Actions build](https://github.com/ZenEmsi/FormZ/actions/workflows/build.yml). The repository does not currently document a separate release download.
+4. Put the FormZ JAR and Fabric API JAR in that profile’s `mods` folder.
+5. Start the game. FormZ creates `<game-directory>/FormZ/pack/` and installs the bundled example packs the first time.
+
+The game directory depends on the launcher and instance. For Prism Launcher, use that instance’s game directory. Do not put packs in the repository’s `examples/` folder expecting a running game to load them automatically; that directory contains the source examples used by the build.
+
+## Getting started
+
+1. Start a singleplayer world and press **K** to open FormZ. The menu opens on the pack selection page; select a pack to browse its content.
+2. Open **Studio** from the menu. Choose an existing pack or create/import one. Open the pack to see its overview and Items, Blocks, Furniture, and Assets views.
+3. Choose the content type and create a new entry. The Content Editor opens with the pack namespace selected.
+4. In Basic, enter a display name and choose or import a model or texture. FormZ can pair a same-named model and texture when it finds exactly one match.
+5. Configure appearance, dimensions, seats, collision, or behavior in Basic and Advanced. Use Model Editor for supported cube-model edits. Use Expert for the namespace and ID.
+6. Save the content. Use **Save & Apply** or **Test in World** in the singleplayer workflow to reload it; **Test in World** also gives the player the content item.
+7. In the FormZ browser, select the content and choose **Take 1** or **Take 64**. The player must be in Creative mode. Place blocks and furniture in the world to inspect them.
+
+Studio works on the local pack files in the current game directory. Export a `.formz` archive to share a pack file; recipients need their own compatible FormZ installation and must install the pack on the game instance that loads it.
 
 ## Pack format
 
-    my_pack/
-      pack.json      id, name, author, description, version, minecraft "26.3",
-                     formz, dependencies [{id, min_version}]
-      furniture/*.json
-      blocks/*.json
-      items/*.json
-      models/  textures/
+A pack is a directory with `pack.json`, one or more content directories, and optional model and texture files. `id` values use 1–64 lowercase letters, digits, or underscores. Pack IDs and content IDs must be unique in their respective scope.
 
-IDs use `a-z 0-9 _`. Content is addressed as `pack_id:content_id`.
+```text
+my_pack/
+├── pack.json
+├── items/
+│   └── example_item.json
+├── blocks/
+│   └── example_block.json
+├── furniture/
+│   └── example_chair.json
+├── models/
+│   └── example_chair.json
+└── textures/
+    └── example_chair.png
+```
+
+`items/`, `blocks/`, and `furniture/` are optional; use the directories for the content types the pack contains. Model and texture paths in definitions are relative to the pack root and should point inside that pack.
+
+### `pack.json`
+
+```json
+{
+  "id": "my_pack",
+  "name": "My Pack",
+  "author": "Pack Author",
+  "description": "A short description.",
+  "version": "1.0.0",
+  "minecraft": "26.3",
+  "formz": "0.1.0",
+  "dependencies": []
+}
+```
+
+`id`, `name`, `version`, `minecraft`, and `formz` are required. `author` and `description` are optional. Dependencies use `{ "id": "other_pack", "min_version": "1.0.0" }`. Packs with validation errors are rejected as a whole; other valid packs can still load.
+
+### Content definitions
+
+Every content file has an `id` and `name`. Items, blocks, and furniture require at least one of `model` or `texture`. The model and texture are referenced by pack-relative paths.
+
+Example furniture definition for a three-cell-wide piece:
+
+```json
+{
+  "id": "example_chair",
+  "name": "Example Chair",
+  "model": "models/example_chair.json",
+  "texture": "textures/example_chair.png",
+  "dimensions": { "width": 3, "height": 1, "depth": 1 },
+  "collision": [[0, 0, 0, 3, 1, 1]],
+  "sitting": {
+    "enabled": true,
+    "points": [
+      { "id": "seat", "position": [1.5, 0.5, 0.5], "default": true }
+    ]
+  },
+  "sound": "wood"
+}
+```
+
+Supported definition fields include:
 
 | Field | Applies to | Notes |
-|---|---|---|
-| `id`, `name` | all | required |
-| `model`, `texture` | all | pack-relative paths; items need at least one |
-| `height` | furniture, blocks | `FULL_BLOCK` (default) or `HALF_BLOCK` |
-| `collision`, `hitbox` | furniture, blocks | Collision boxes may span the configured structure dimensions (up to 6×6×6). Legacy 1×1 collision boxes still repeat per cell. Hitting any collision box can target its part, and breaking any part removes the linked structure. |
-| `sitting` | furniture | `enabled`, `position` or `positions`, `rotation`, `max_occupants` |
-| `body_lock` | furniture | `horizontal_limit`, `left_limit`, `right_limit`, `vertical_limit`, `allow_back_look`, ... |
-| `hardness`, `resistance` | blocks | |
-| `sound` | furniture, blocks | `wood`, `stone`, `metal`, `wool`, `glass`, `sand`, `gravel`, `grass`, `amethyst` |
-| `on_use` | all | list of actions, run on right click |
-| `on_attack` | items | list of actions, run on left click on a block or entity |
-| `max_stack_size`, `durability`, `rarity`, `cooldown_ticks` | items | |
+| --- | --- | --- |
+| `description` | All | Optional text shown by Studio/browser metadata. |
+| `model`, `texture` | All | Relative paths. At least one is required. |
+| `dimensions` | Blocks, furniture | `width`, `height`, `depth`; each is 1–6 and defaults to 1. |
+| `height` | Blocks, furniture | `FULL_BLOCK` or `HALF_BLOCK`. |
+| `collision` | Blocks, furniture | Array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes inside the declared dimensions; maximum 216 boxes. |
+| `hitbox` | Blocks, furniture | Legacy single interaction/selection box. |
+| `hitboxes` | Blocks, furniture | Up to 32 named per-cell boxes with `id`, `type`, `box`, and optional `rotation`, `offset`, and `enabled`. Types: `COLLISION`, `INTERACTION`, `SELECTION`, `CUSTOM`. Rotated bounds must remain inside one cell. |
+| `sitting` | Blocks, furniture | Optional `enabled`, `points` (up to 8), legacy `positions`/`position`, and `max_occupants`. Seat points can include `rotation`, `range`, `priority`, `occupancy_limit`, `interaction_box`, `enabled`, and `default`. |
+| `body_lock` | Blocks, furniture | Optional seat camera limits and look behavior. |
+| `sound` | Blocks, furniture | `wood`, `stone`, `metal`, `wool`, `glass`, `sand`, `gravel`, `grass`, or `amethyst`. Defaults to wood for furniture and stone for blocks. |
+| `hardness`, `resistance` | Blocks | Registry-level block properties. Restart is needed for changes to take effect after registration. |
+| `on_use` | All | Up to 16 fixed actions, run on use/right-click where supported. |
+| `on_attack` | Items | Up to 16 fixed actions, run on left-click attack. |
+| `max_stack_size`, `durability`, `rarity`, `cooldown_ticks` | Items | Rarity is `common`, `uncommon`, `rare`, or `epic`. Durable items must have stack size 1. |
+| `food` | Items | Optional `nutrition`, `saturation`, `always_edible`, and `consume_seconds`. |
+| `fire_resistant`, `glint`, `enchantability`, `mining_speed` | Items | Optional item properties. |
 
-Unknown fields are ignored, so check spelling. Animation fields are not read.
+Supported data-driven action types are `message`, `sound`, `effect`, and `heal`. For example:
 
-Actions are a fixed list, so a pack cannot run commands or code:
+```json
+"on_use": [
+  { "type": "message", "text": "Hello from FormZ." },
+  { "type": "sound", "sound": "minecraft:block.note_block.bell", "volume": 1, "pitch": 1 },
+  { "type": "effect", "effect": "minecraft:speed", "duration_ticks": 200, "amplifier": 0 },
+  { "type": "heal", "amount": 4 }
+]
+```
 
-    {"type": "message", "text": "Hello"}
-    {"type": "sound", "sound": "minecraft:block.note_block.bell", "volume": 1, "pitch": 1}
-    {"type": "effect", "effect": "minecraft:speed", "duration_ticks": 200, "amplifier": 0}
-    {"type": "heal", "amount": 4}
+Actions are data, not arbitrary scripts or commands. For full examples, inspect the packs in [`examples/`](examples/).
 
-Upgrading from an earlier build: unchanged example packs are replaced by the new ones, and the old
-folder is kept as `.backup-<pack>-<version>`. Edits to an example are moved there too.
+### Model and texture support
 
-## Limits of the model loaders
+- **Java JSON:** cube elements are supported. Parent-only models and rotation `rescale` are not supported by the FormZ loader.
+- **Blockbench `.bbmodel`:** cube elements are supported. Rotated groups, non-cube elements, and animation data are not converted for world rendering.
+- **OBJ:** static geometry is previewed; one model unit is treated as one block. `.mtl` files are ignored.
+- **glTF/GLB:** static triangle lists are supported for preview. Skins, animations, sparse accessors, and embedded textures are not supported by the current loader.
+- The world asset writer targets Java JSON geometry and supported Blockbench cubes. Other formats remain preview-only and can render as a cube in game.
+- A content definition uses one texture. Per-face material or texture assignment is not implemented.
 
-- Java JSON: needs `elements` (no parent-only models) and no rotation `rescale`.
-- Blockbench: cubes only; rotated groups are rejected; animations are not imported.
-- OBJ: one unit is one block; `.mtl` files are ignored.
-- glTF/GLB: static triangle lists; no sparse accessors, skins, animations or embedded textures.
-- One texture per definition; per-face material names are kept but not yet mapped.
+## Local files and configuration
+
+FormZ does not expose a separate user-facing settings file. It uses these files under the game directory:
+
+| Path | Purpose |
+| --- | --- |
+| `FormZ/pack/` | Local content packs. Studio creates and edits packs here. |
+| `FormZ/slots.json` | Persistent assignments for up to 128 spare block registry slots. |
+| `FormZ/item-slots.json` | Persistent assignments for up to 128 spare item registry slots. |
+| `FormZ/examples-installed.txt` | Records which bundled examples have been installed; deleting an example does not cause it to be reinstalled on every launch. |
+| `FormZ/pack/.studio-draft.json` | Recovery journal for an interrupted content-editor session. Studio can offer recovery from the dashboard. |
+
+Keep `slots.json` and `item-slots.json` with the world/game instance. Removing or replacing these assignments can make previously allocated runtime registry IDs unavailable to saved content. New content uses a spare slot when needed; after the 128 slots of a category are used, restart the game to rebuild registrations with newly available IDs.
+
+On first launch, FormZ installs the three bundled example packs if they are not recorded as installed. It does not overwrite packs. If you remove an example pack, it stays removed unless you explicitly restore it.
+
+## Compatibility and current limits
+
+| Area | Current support |
+| --- | --- |
+| Minecraft | 26.3 only; pack metadata is checked against this version. |
+| Loader | Fabric Loader 0.19.5 or newer. |
+| Dependency | Fabric API 0.170.0+26.3. |
+| Dedicated server | FormZ has a main/server entry point and loads local packs at startup. The repository’s server smoke test is optional and runs only when the `MINECRAFT_EULA` repository variable is set to `true`; dedicated-server behavior is not claimed as fully verified here. |
+| Multiplayer | Pack files are not synchronized by FormZ. Install matching packs and keep registry slot files consistent for each server/client environment. End-to-end multiplayer has not been fully tested. |
+| Studio permissions | Studio/Reload controls are available in singleplayer; in multiplayer, Studio is restricted to players with `gamemode` permission. Runtime reload is singleplayer-only. |
+| Models | Cube-oriented world output; unsupported model formats can still be preview-only. No animation authoring or arbitrary in-game mesh editing. |
+| Blocks | Registry-level properties such as hardness and resistance are established at registration. A game restart is required to apply changes to them. |
+| Actions | Only the documented fixed action types run. There is no general scripting engine. |
+
+## Development
+
+### Requirements
+
+- JDK 25 for the Fabric mod and client GameTests.
+- Gradle 9.6.0. No Gradle wrapper is currently included.
+- Network access on the first build so Gradle can resolve Minecraft, Fabric, and test dependencies.
+
+### Build and test
+
+From the repository root:
+
+```sh
+# Build the core engine and run its unit tests.
+gradle :core:build
+
+# Build the Fabric mod and compile the client GameTest source set.
+gradle -p fabric build compileGametestJava
+
+# Launch the Minecraft client workflow tests (requires graphics support).
+gradle -p fabric runClientGameTest
+```
+
+GitHub Actions also builds and tests the engine, builds the mod, checks that all three example archives are packaged, uploads the `formz-mod` artifact, and runs client GameTests using a virtual display. The dedicated-server smoke test is conditional on `MINECRAFT_EULA=true`.
+
+### Repository layout
+
+```text
+core/       Minecraft-independent pack, validation, model, asset, and Studio logic
+fabric/     Fabric registration, runtime behavior, menu, Studio UI, and client GameTests
+examples/   Source content packs bundled into the mod
+.github/    GitHub Actions build workflow
+STUDIO.md   Additional Studio and editor workflow notes
+```
+
+Useful implementation locations:
+
+- `core/src/main/java/dev/formz/core/pack/` — metadata, pack loading, validation, and `.formz` archives.
+- `core/src/main/java/dev/formz/core/content/` — content definitions, dimensions, hitboxes, and slot allocation.
+- `core/src/main/java/dev/formz/core/model/` — model loading and cube document operations.
+- `fabric/src/main/java/dev/formz/fabric/FormzContent.java` — registry allocation and runtime content catalogue.
+- `fabric/src/main/java/dev/formz/fabric/client/FormzScreen.java` — content browser.
+- `fabric/src/main/java/dev/formz/fabric/client/StudioScreen.java` and `PackWorkspaceScreen.java` — gallery and pack workspace.
+- `fabric/src/main/java/dev/formz/fabric/client/StudioEditor.java`, `ModelWorkspace.java`, and `ShapeWorkspace.java` — content, cube, and shape editors.
+- `fabric/src/gametest/java/dev/formz/gametest/` — Minecraft client workflow tests.
+
+### Standalone pack CLI
+
+The core CLI supports validation and `.formz` import/export:
+
+```sh
+java -cp "core/build/libs/core-0.1.0.jar;gson.jar" dev.formz.core.Cli validate examples/modern_furniture
+java -cp "core/build/libs/core-0.1.0.jar;gson.jar" dev.formz.core.Cli export examples/modern_furniture modern_furniture.formz
+java -cp "core/build/libs/core-0.1.0.jar;gson.jar" dev.formz.core.Cli import modern_furniture.formz path/to/FormZ/pack
+```
+
+On Linux and macOS, replace the classpath semicolon with a colon. The standalone CLI needs Gson on its runtime classpath; Minecraft supplies Gson when FormZ runs as a mod.
+
+## Troubleshooting
+
+| Symptom | Checks |
+| --- | --- |
+| FormZ menu does not open | Confirm FormZ, Fabric Loader, and Fabric API are installed in the same Minecraft 26.3 instance. Check Controls for the FormZ key mapping; it is **K** by default. |
+| A pack is missing | Confirm it is a directory directly inside `<game-directory>/FormZ/pack/` and contains a valid `pack.json`. Read the FormZ startup log for pack validation errors. |
+| Pack or content is rejected | Check the startup/Studio validation message, required metadata, ID spelling, dependency versions, and JSON syntax. A pack with errors is rejected as a whole. |
+| Model or texture is missing | Confirm the referenced path is relative to the pack root, the file exists, and its spelling/case matches. For world rendering, prefer supported Java JSON or cube-based Blockbench assets. |
+| Model is visible in Studio but appears as a cube in game | The source format or geometry may be preview-only or outside the supported Java JSON/Blockbench cube subset. Check the model support list above. |
+| Reload does not apply changes | Runtime reload is singleplayer-only. Restart the game to apply registry-level block hardness/resistance changes or to rebuild registrations after slot exhaustion. |
+| Cannot take an item from the browser | Enter a world, switch to Creative mode, select a placeable entry, and ensure inventory space is available. Some preview-only content has no registered item. |
+| Studio is not available on a multiplayer server | Studio is restricted to singleplayer or players whose command tree includes `gamemode`. Pack files themselves are local and are not synchronized by FormZ. |
+| Dedicated server fails during startup | Check the server log for the first FormZ pack validation or asset error. Verify the server has Fabric API and Java 25, and that pack paths and registry slot files are readable. Dedicated-server support has not been fully verified. |
+| Content looks different after changing dimensions or a model | FormZ currently repeats the same local model and shapes in every cell of a multi-block structure. It does not author separate per-cell models. |
+
+## Roadmap and contributing
+
+There is no maintained roadmap or formal contribution policy in this repository. The feature lists and limits above describe the current implementation, not a promise about future work.
+
+To report a bug or propose a change, use the repository’s [GitHub Issues](https://github.com/ZenEmsi/FormZ/issues). For code contributions, open a pull request against `main` and include a clear description plus relevant build/test results. Run the core tests and Fabric build for changes that affect those areas. No additional code style guide is currently published.
+
+## License and credits
+
+No repository `LICENSE` file is currently present, so this README does not assign a project license. Check with the project owner before redistributing or re-licensing the project.
+
+The Fabric mod uses Fabric Loader and Fabric API. The `core` module uses Gson; its tests use JUnit 4. Minecraft provides Gson in the mod runtime. Dependency versions and declarations are maintained in `fabric/build.gradle` and `core/build.gradle`.
