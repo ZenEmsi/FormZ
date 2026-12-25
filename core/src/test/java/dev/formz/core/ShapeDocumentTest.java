@@ -2,6 +2,8 @@ package dev.formz.core;
 
 import com.google.gson.JsonObject;
 import dev.formz.core.content.StructureSize;
+import dev.formz.core.content.CollisionPreset;
+import dev.formz.core.content.DefinitionParser;
 import dev.formz.core.studio.ShapeDocument;
 import dev.formz.core.studio.TransformGizmo;
 import dev.formz.core.studio.PreviewRenderer;
@@ -67,5 +69,38 @@ public class ShapeDocumentTest {
         root.getAsJsonArray("collisions").remove(copy);
         assertEquals(10,root.getAsJsonArray("collisions").size());
         assertEquals(2,root.getAsJsonArray("collisions").get(0).getAsJsonObject().getAsJsonArray("box").get(0).getAsDouble(),0);
+    }
+    @Test public void beginnerCollisionPresetsKeepIndependentShapesAndSeatMetadata() throws Exception {
+        JsonObject root=new JsonObject();root.add("collisions",new com.google.gson.JsonArray());
+        ShapeDocument.prepareCollisions(root,StructureSize.SINGLE);
+        int i=ShapeDocument.addCollision(root,StructureSize.SINGLE);
+        var collision=root.getAsJsonArray("collisions").get(i).getAsJsonObject();
+        ShapeDocument.setCollisionPreset(collision,CollisionPreset.STAIR,2);
+        collision.addProperty("can_sit_on_here",true);collision.addProperty("sit_height",.2);
+        collision.addProperty("lock_body",false);
+        assertEquals(2,CollisionPreset.STAIR.boxes(2).size());
+        assertEquals(.5,CollisionPreset.STAIR.boxes(2).get(0).minY(),0);
+        assertEquals(.5,CollisionPreset.SLAB.boxes(1).get(0).maxY(),0);
+        assertEquals(2,collision.get("position").getAsInt());
+        assertEquals("STAIR",collision.get("preset").getAsString());
+        assertTrue(collision.get("can_sit_on_here").getAsBoolean());
+        assertEquals(.2,collision.get("sit_height").getAsDouble(),0);
+        assertFalse(collision.get("lock_body").getAsBoolean());
+    }
+    @Test public void parsedPresetCollisionCreatesWorkingCenteredSeat() throws Exception {
+        JsonObject root=new JsonObject();root.addProperty("id","seat_block");root.addProperty("name","Seat block");
+        root.addProperty("model","models/seat.json");JsonObject collision=new JsonObject();collision.addProperty("id","surface");
+        root.addProperty("sound","example:custom_block_sound");
+        collision.addProperty("preset","SLAB");collision.addProperty("position",2);collision.addProperty("enabled",true);
+        collision.addProperty("can_sit_on_here",true);collision.addProperty("sit_height",.2);collision.addProperty("lock_body",false);
+        var list=new com.google.gson.JsonArray();list.add(collision);root.add("collisions",list);
+        var parsed=DefinitionParser.block(root);
+        assertEquals("example:custom_block_sound",parsed.sound());
+        assertEquals(1,parsed.collision().size());assertEquals(.5,parsed.collision().getFirst().minY(),0);
+        assertEquals(1,parsed.collision().getFirst().maxY(),0);
+        assertTrue(parsed.sitting().enabled());assertEquals(1,parsed.sitting().points().size());
+        var seat=parsed.sitting().points().getFirst();assertEquals(.5,seat.position().x(),0);
+        assertEquals(1.2,seat.position().y(),0);assertEquals(.5,seat.position().z(),0);
+        assertFalse(seat.lockBody());
     }
 }

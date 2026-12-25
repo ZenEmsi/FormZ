@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import dev.formz.core.FormzException;
 import dev.formz.core.content.Box;
 import dev.formz.core.content.HitboxConfig;
+import dev.formz.core.content.CollisionPreset;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.io.Json;
 import java.util.HashSet;
@@ -108,8 +109,28 @@ public final class ShapeDocument {
         JsonArray list=root.getAsJsonArray("collisions");
         if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");
         JsonObject c=new JsonObject();c.addProperty("id",uniqueId(list,"collision"));
-        c.add("box",vector(0,0,0,Math.min(1,size.width()),Math.min(1,collisionHeight(root,size)),Math.min(1,size.depth())));
-        c.addProperty("enabled",true);list.add(c);return list.size()-1;
+        c.addProperty("preset",CollisionPreset.FULL_BLOCK.name());c.addProperty("position",1);
+        c.addProperty("can_sit_on_here",false);c.addProperty("sit_height",0);c.addProperty("lock_body",true);
+        c.add("box",vector(0,0,0,1,1,1));c.addProperty("enabled",true);list.add(c);return list.size()-1;
+    }
+    /** Legacy free boxes remain intact until edited, then get a nearest beginner preset. */
+    public static CollisionPreset collisionPreset(JsonObject collision) {
+        CollisionPreset explicit=CollisionPreset.parse(collision.has("preset")?collision.get("preset").getAsString():null);
+        if(explicit!=null)return explicit;
+        try {
+            double[] box=Json.vector(collision.get("box"),6,"collision box");
+            return box[4]-box[1]<=.55?CollisionPreset.SLAB:CollisionPreset.FULL_BLOCK;
+        } catch(Exception ignored) {return CollisionPreset.FULL_BLOCK;}
+    }
+    public static int collisionPosition(JsonObject collision) {
+        return collision.has("position")&&collision.get("position").getAsInt()==2?2:1;
+    }
+    public static void setCollisionPreset(JsonObject collision,CollisionPreset preset,int position) {
+        int p=position==2?2:1;
+        collision.addProperty("preset",preset.name());collision.addProperty("position",p);
+        double minY=preset==CollisionPreset.SLAB&&p==2?.5:0;
+        double maxY=preset==CollisionPreset.SLAB&&p==1?.5:1;
+        collision.add("box",vector(0,minY,0,1,maxY,1));
     }
     public static int duplicateCollision(JsonObject root,int index) {
         JsonArray list=root.getAsJsonArray("collisions");if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");

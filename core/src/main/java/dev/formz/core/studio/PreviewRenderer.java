@@ -83,9 +83,9 @@ public final class PreviewRenderer {
     private void backdrop(View view) {
         for(int y=0;y<height;y++) for(int x=0;x<width;x++)
             pixels[y*width+x]=((x/16+y/16)&1)==0?0xFF191D22:0xFF1B2025;
-        double step=view.scale()>120?1.0/16:view.scale()>42?.25:1;
+        double step=1;
         double cx=Math.floor(view.cx()/step)*step,cz=Math.floor(view.cz()/step)*step;
-        int radius=32;
+        int radius=1;
         for(int i=-radius;i<=radius;i++) {
             double x=cx+i*step,z=cz+i*step,loX=cx-radius*step,hiX=cx+radius*step;
             double loZ=cz-radius*step,hiZ=cz+radius*step;

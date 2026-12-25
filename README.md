@@ -38,8 +38,8 @@ The Studio model tools cover cube-based edits and common pack tasks. They do not
 ### Content creation
 
 - **Items:** model or texture, stack size, durability, rarity, cooldown, food options, and supported use or attack actions.
-- **Blocks:** model or texture, hardness, resistance, sound, dimensions, collision, selection and interaction shapes, and supported use actions.
-- **Furniture:** block-like content with multi-block dimensions, custom collision, seats, and optional Body Lock behavior.
+- **Blocks:** model or texture, hardness, resistance, selectable Minecraft sounds, collision presets, and supported use actions.
+- **Furniture:** block-like content with multi-block dimensions, collision presets, per-collision seats, and optional Body Lock behavior.
 - Content definitions use stable `pack_id:content_id` identifiers.
 - Three example packs ship in the mod: `modern_furniture`, `fantasy_items`, and `decoration_blocks`.
 
@@ -55,20 +55,22 @@ The Studio model tools cover cube-based edits and common pack tasks. They do not
 
 ### Editors
 
-- **Content Editor:** Basic provides a five-step workflow; Advanced exposes behavior and structure settings; Expert exposes namespace and ID fields. Name and description are edited in Basic.
+- **Content Editor:** one scrollable properties panel groups identity, assets, sound, collision, and use behavior. Name and description stay alongside the ID.
 - **3D preview:** orbit with left-drag, pan with right-drag, and zoom with the wheel.
-- **Collision Manager:** each block or furniture definition keeps one visual model and a list of independent, named collision boxes. Edit and enable them separately in the 3D workspace; Apply returns the draft to the content editor.
-- **Seats and other shapes:** seat points, selection, and interaction shapes remain separate from collision definitions.
+- **Collision editor:** add or remove named collisions, choose Stair, Slab, or Full Block, and switch Position 1/2. Sitting and Lock Body settings live on each collision; the preview highlights each collision and marks sitting surfaces.
+- **Collision detection:** estimates a supported preset from the imported model height.
+- **Sound selector:** search, preview, and select registered Minecraft or mod sound events without typing an identifier.
+- **Use actions:** a dedicated editor configures messages, sounds, status effects, and healing for use or attack actions.
 - **Model Editor:** edit supported cube models with an outliner, Select/Move/Size/Pivot/Rotate tools, Grid/Frame/UV/Shapes controls, and numeric transform fields. UV mode edits face UV coordinates.
 - Undo and Redo are available in the editors. Model Editor’s **Save Copy** writes a new model asset so the source model is left in place.
 - Parts selection can inspect model parts and select seats or hitboxes. Editing a mesh part’s baked geometry remains a source-model task.
 
 ### Runtime behavior
 
-- Furniture supports seats, multiple seat points, occupancy limits, and optional Body Lock camera behavior.
+- Furniture supports seats, multiple seat points, occupancy limits, and optional Body Lock camera behavior. A collision can independently become a centered sitting surface with adjustable vertical sit height.
 - Items support configured `on_use` and `on_attack` actions and cooldowns.
 - Blocks and furniture can use dimensions from 1 to 6 blocks on each axis. Placement checks the structure footprint. A structure repeats the same local model and shapes in each cell.
-- Named collision boxes are independently saved under one block definition and can span its configured structure dimensions, up to 6 × 6 × 6. Runtime converts the enabled boxes into the block's voxel collision shape; it does not register one block per box. Legacy `collision` arrays are migrated when opened in the Collision Manager.
+- Preset collisions are independently saved under one block definition and converted to Minecraft voxel collision volumes. Stair uses two volumes; Slab and Full Block use one. No collision creates another block or visual model. The runtime still reads legacy `box` collision data so existing packs continue to load; that legacy format remains available in JSON.
 
 ### Integration and permissions
 
@@ -105,8 +107,8 @@ The game directory depends on the launcher and instance. For Prism Launcher, use
 1. Start a singleplayer world and press **K** to open FormZ. The menu opens on the pack selection page; select a pack to browse its content.
 2. Open **Studio** from the menu. Choose an existing pack or create/import one. Open the pack to see its overview and Items, Blocks, Furniture, and Assets views.
 3. Choose the content type and create a new entry. The Content Editor opens with the pack namespace selected.
-4. In Basic, enter a display name and choose or import a model or texture. FormZ can pair a same-named model and texture when it finds exactly one match.
-5. Configure appearance, dimensions, seats, collision, or behavior in Basic and Advanced. Use Model Editor for supported cube-model edits. Use Expert for the namespace and ID.
+4. Enter the ID, display name, and description in the properties panel, then choose or import a model or texture. FormZ can pair a same-named model and texture when it finds exactly one match.
+5. Choose a block sound, configure collision presets and sitting, and set use behavior in the same scrollable panel. Use Model Editor for supported cube-model edits.
 6. Save the content. Use **Save & Apply** or **Test in World** in the singleplayer workflow to reload it; **Test in World** also gives the player the content item.
 7. In the FormZ browser, select the content and choose **Take 1** or **Take 64**. The player must be in Creative mode. Place blocks and furniture in the world to inspect them.
 
@@ -162,20 +164,16 @@ Example furniture definition for a three-cell-wide piece:
   "name": "Example Chair",
   "model": "models/example_chair.json",
   "texture": "textures/example_chair.png",
-  "dimensions": { "width": 3, "height": 1, "depth": 1 },
   "collisions": [
-    { "id": "seat", "box": [0, 0.4, 0, 3, 0.7, 1], "enabled": true },
-    { "id": "legs", "box": [0.2, 0, 0.2, 2.8, 0.4, 0.8], "enabled": true }
+    { "id": "seat", "preset": "SLAB", "position": 2, "enabled": true,
+      "can_sit_on_here": true, "sit_height": 0, "lock_body": true },
+    { "id": "back", "preset": "STAIR", "position": 1, "enabled": true }
   ],
-  "sitting": {
-    "enabled": true,
-    "points": [
-      { "id": "seat", "position": [1.5, 0.5, 0.5], "default": true }
-    ]
-  },
   "sound": "wood"
 }
 ```
+
+`position` is restricted to `1` or `2`: Position 1 is the lower stair/slab shape and Position 2 is the upper shape. Full Block occupies the whole block at either position. `sit_height` is a vertical offset above the selected collision surface.
 
 Supported definition fields include:
 
@@ -184,20 +182,22 @@ Supported definition fields include:
 | `description` | All | Optional text shown by Studio/browser metadata. |
 | `model`, `texture` | All | Relative paths. At least one is required. |
 | `dimensions` | Blocks, furniture | `width`, `height`, `depth`; each is 1–6 and defaults to 1. |
-| `height` | Blocks, furniture | `FULL_BLOCK` or `HALF_BLOCK`. |
-| `collision` | Blocks, furniture | Array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes inside the declared dimensions (may reach 1 block past the sides); maximum 216 boxes. |
-| `collisions` | Blocks, furniture | Up to 216 named boxes in one content definition: `{ "id", "box", "enabled", "rotation" }`. Each `box` is `[minX,minY,minZ,maxX,maxY,maxZ]` in structure coordinates. Disabled boxes are saved but not registered at runtime. Takes precedence over legacy `collision`. |
+| `height` | Blocks, furniture | Legacy-compatible `FULL_BLOCK` or `HALF_BLOCK` field. The current editor does not expose a separate Block Height control. |
+| `collision` | Blocks, furniture | Legacy array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes. Existing definitions continue to load. |
+| `collisions` | Blocks, furniture | Up to 216 independent definitions. New editor entries use `{ "id", "preset", "position", "enabled", "can_sit_on_here", "sit_height", "lock_body" }`. Legacy entries with `box` and optional `rotation` remain supported. Disabled collisions are saved but not registered at runtime. |
 | `hitbox` | Blocks, furniture | Legacy single interaction/selection box. |
 | `hitboxes` | Blocks, furniture | Up to 32 named per-cell boxes with `id`, `type`, `box`, and optional `rotation`, `offset`, and `enabled`. Types: `COLLISION`, `INTERACTION`, `SELECTION`, `CUSTOM`. Rotated bounds must remain inside one cell. |
-| `sitting` | Blocks, furniture | Optional `enabled`, `points` (up to 8), legacy `positions`/`position`, and `max_occupants`. Seat points can include `rotation`, `range`, `priority`, `occupancy_limit`, `interaction_box`, `enabled`, and `default`. |
-| `body_lock` | Blocks, furniture | Optional seat camera limits and look behavior. |
-| `sound` | Blocks, furniture | `wood`, `stone`, `metal`, `wool`, `glass`, `sand`, `gravel`, `grass`, or `amethyst`. Defaults to wood for furniture and stone for blocks. |
+| `sitting` | Blocks, furniture | Legacy `points`, `positions`/`position`, and `max_occupants` remain supported. New editor seats are generated from collisions with `can_sit_on_here`. |
+| `body_lock` | Blocks, furniture | Optional seat camera limits and look behavior. A collision's `lock_body` overrides body rotation for its generated seat. |
+| `sound` | Blocks, furniture | Existing material aliases (`wood`, `stone`, `metal`, `wool`, `glass`, `sand`, `gravel`, `grass`, `amethyst`) or a registered sound event ID such as `minecraft:block.note_block.bell`. Defaults to wood for furniture and stone for blocks. |
 | `hardness`, `resistance` | Blocks | Registry-level block properties. Restart is needed for changes to take effect after registration. |
 | `on_use` | All | Up to 16 fixed actions, run on use/right-click where supported. |
 | `on_attack` | Items | Up to 16 fixed actions, run on left-click attack. |
 | `max_stack_size`, `durability`, `rarity`, `cooldown_ticks` | Items | Rarity is `common`, `uncommon`, `rare`, or `epic`. Durable items must have stack size 1. |
 | `food` | Items | Optional `nutrition`, `saturation`, `always_edible`, and `consume_seconds`. |
 | `fire_resistant`, `glint`, `enchantability`, `mining_speed` | Items | Optional item properties. |
+
+The pack format still accepts existing `dimensions` and `height` values. The simplified editor leaves these stored values untouched and no longer exposes separate Structure Size or Block Height controls.
 
 Supported data-driven action types are `message`, `sound`, `effect`, and `heal`. For example:
 

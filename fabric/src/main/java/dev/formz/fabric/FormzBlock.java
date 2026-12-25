@@ -135,7 +135,7 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
     }
 
     private static SoundType sound(String name) {
-        return switch (name) {
+        SoundType builtin=switch (name) {
             case "wood" -> SoundType.WOOD;
             case "metal" -> SoundType.METAL;
             case "wool" -> SoundType.WOOL;
@@ -144,8 +144,14 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
             case "gravel" -> SoundType.GRAVEL;
             case "grass" -> SoundType.GRASS;
             case "amethyst" -> SoundType.AMETHYST;
-            default -> SoundType.STONE;
+            default -> null;
         };
+        if(builtin!=null)return builtin;
+        try {
+            var event=net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT
+                    .getOptional(net.minecraft.resources.Identifier.parse(name)).orElse(null);
+            return event==null?SoundType.STONE:new SoundType(1,1,event,event,event,event,event);
+        } catch(IllegalArgumentException invalid) {return SoundType.STONE;}
     }
 
     /** Right click: sit on a free seat, otherwise run the content's actions. */
@@ -212,11 +218,14 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
         if (i >= 0) {
             var point = sitting.points().get(i);
             SittingConfig.Position p = point.position();
+            boolean lockBody=point.lockBody()==null?lock.lockBody():point.lockBody();
+            BodyLockConfig appliedLock = new BodyLockConfig(lock.enabled(),lock.leftLimit(),lock.rightLimit(),
+                    lock.verticalLimit(),lockBody,lock.allowHeadRotation(),lock.smoothCamera(),lock.allowBackLook());
             // Positions are written for a north-facing model, like collision boxes.
             Box at = new Box(p.x(), p.y(), p.z(), p.x(), p.y(), p.z()).rotate(turns(facing));
             FormzSeat seat = new FormzSeat(FormzContent.seatType(), level);
             seat.setPos(pos.getX() + at.minX(), pos.getY() + at.minY(), pos.getZ() + at.minZ());
-            seat.setup(this, pos, facing, i, facing.toYRot() + (float) point.rotation(), lock);
+            seat.setup(this, pos, facing, i, facing.toYRot() + (float) point.rotation(), appliedLock);
             level.addFreshEntity(seat);
             if (player.startRiding(seat)) return true;
             seat.discard();

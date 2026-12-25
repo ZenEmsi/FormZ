@@ -32,7 +32,7 @@ public final class DefinitionParser {
         requireVisual(o);
         HeightMode height = height(o);
         StructureSize size=size(o);
-        SittingConfig sitting = sitting(Json.object(o, "sitting"),size);
+        SittingConfig sitting = sitting(o,size);
         return new ContentDefinition.Furniture(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), Json.string(o, "model", null), Json.string(o, "texture", null),
                 height, collision(o, height, size), hitbox(o, height), sitting, bodyLock(o, sitting.enabled()),
@@ -43,7 +43,7 @@ public final class DefinitionParser {
         requireVisual(o);
         HeightMode height = height(o);
         StructureSize size=size(o);
-        SittingConfig sitting = sitting(Json.object(o, "sitting"),size);
+        SittingConfig sitting = sitting(o,size);
         return new ContentDefinition.Block(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), Json.string(o, "model", null), Json.string(o, "texture", null),
                 height, collision(o, height, size), hitbox(o, height),
@@ -113,7 +113,8 @@ public final class DefinitionParser {
 
     private static String sound(JsonObject o, String fallback) throws FormzException {
         String value = Json.string(o, "sound", fallback);
-        if (!SOUNDS.contains(value)) throw new FormzException("Unknown block sound: " + value);
+        if (!SOUNDS.contains(value) && (value.length()>128||!RESOURCE.matcher(value).matches()))
+            throw new FormzException("Unknown block sound: " + value);
         return value;
     }
 
@@ -171,6 +172,17 @@ public final class DefinitionParser {
                 JsonObject c=element.getAsJsonObject();String id=requireId(Json.string(c,"id"));
                 if(!ids.add(id))throw new FormzException("Duplicate collision ID: "+id);
                 if(!Json.bool(c,"enabled",true))continue;
+                CollisionPreset preset=CollisionPreset.parse(Json.string(c,"preset",null));
+                if(c.has("preset")&&preset==null)throw new FormzException("Unknown collision preset for "+id);
+                if(preset!=null) {
+                    int position=Json.integer(c,"position",1,1,2);
+                    for(Box box:preset.boxes(position)) {
+                        if(!collisionInside(box,height,size))
+                            throw new FormzException("Collision "+id+" must fit inside the declared structure dimensions");
+                        result.add(box);
+                    }
+                    continue;
+                }
                 double[] v=Json.vector(c.get("box"),6,"collision "+id);
                 boolean ordered=v[0]<v[3]&&v[1]<v[4]&&v[2]<v[5];
                 Box raw=new Box(v[0],v[1],v[2],v[3],v[4],v[5]);
@@ -218,7 +230,41 @@ public final class DefinitionParser {
         return new Box(v[0], v[1], v[2], v[3], v[4], v[5]);
     }
 
-    private static SittingConfig sitting(JsonObject o, StructureSize size) throws FormzException {
+    private static SittingConfig sitting(JsonObject furniture, StructureSize size) throws FormzException {
+        JsonObject o=Json.object(furniture,"sitting");
+        SittingConfig legacy=sittingData(o,size);
+        JsonArray collisions=Json.array(furniture,"collisions");
+        if(collisions.isEmpty())return legacy;
+        List<SittingConfig.Position> positions=new ArrayList<>(legacy.positions());
+        List<SittingConfig.SeatPoint> points=new ArrayList<>(legacy.points());
+        Set<String> ids=new java.util.HashSet<>();for(var p:points)ids.add(p.id());
+        boolean collisionSeat=false;
+        for(JsonElement e:collisions) {
+            if(!e.isJsonObject())continue;
+            JsonObject c=e.getAsJsonObject();
+            if(!Json.bool(c,"can_sit_on_here",false)||!Json.bool(c,"enabled",true))continue;
+            if(points.size()>=8)throw new FormzException("At most 8 sit points are allowed");
+            String collisionId=Json.string(c,"id");String id="seat_collision_"+points.size();
+            while(!ids.add(id))id+="_2";
+            CollisionPreset preset=CollisionPreset.parse(Json.string(c,"preset",null));
+            if(c.has("preset")&&preset==null)throw new FormzException("Unknown collision preset for "+collisionId);
+            List<Box> boxes;
+            if(preset!=null)boxes=preset.boxes(Json.integer(c,"position",1,1,2));
+            else {
+                double[] v=Json.vector(c.get("box"),6,"collision "+id);
+                boxes=List.of(new Box(v[0],v[1],v[2],v[3],v[4],v[5]));
+            }
+            Box top=boxes.stream().max(java.util.Comparator.comparingDouble(Box::maxY)).orElseThrow();
+            double sitY=top.maxY()+Json.number(c,"sit_height",0,0,.5);
+            SittingConfig.Position at=new SittingConfig.Position((top.minX()+top.maxX())/2,sitY,(top.minZ()+top.maxZ())/2);
+            Box interaction=new Box(top.minX(),Math.max(0,top.maxY()-.08),top.minZ(),top.maxX(),top.maxY()+.08,top.maxZ());
+            points.add(new SittingConfig.SeatPoint(id,Json.string(c,"name",collisionId),at,interaction,0,3,true,1,-points.size(),points.isEmpty(),Json.bool(c,"lock_body",true)));
+            positions.add(at);collisionSeat=true;
+        }
+        return new SittingConfig(legacy.enabled()||collisionSeat,positions,legacy.rotation(),points);
+    }
+
+    private static SittingConfig sittingData(JsonObject o, StructureSize size) throws FormzException {
         if (o.has("points")) {
             JsonArray array = Json.array(o, "points");
             if (array.size() > 8) throw new FormzException("At most 8 sit points are allowed");
@@ -246,7 +292,7 @@ public final class DefinitionParser {
                 points.add(new SittingConfig.SeatPoint(id, Json.string(p,"name",id), at, interaction,
                         Json.number(p,"rotation",0,-360,360), Json.number(p,"range",3,0.1,16),
                         Json.bool(p,"enabled",true), Json.integer(p,"occupancy_limit",1,1,8),
-                        Json.integer(p,"priority",0,-1000,1000), preferred));
+                        Json.integer(p,"priority",0,-1000,1000), preferred,p.has("lock_body")?Json.bool(p,"lock_body",true):null));
                 positions.add(at);
             }
             return new SittingConfig(Json.bool(o,"enabled",false), positions, 0, points);

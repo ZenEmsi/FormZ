@@ -80,6 +80,11 @@ public class FormzClientTest implements FabricClientGameTest {
                 return new double[]{shape.bounds().minX,shape.bounds().maxX};
             });
             require(runtimeBounds[0]<0&&runtimeBounds[1]>1,"Runtime collision did not follow both one-block side overhangs");
+            int stairBoxes=context.computeOnClient(c->presetShapeBoxes("live_pack","z_stair_test",c));
+            int slabBoxes=context.computeOnClient(c->presetShapeBoxes("live_pack","z_slab_test",c));
+            int fullBoxes=context.computeOnClient(c->presetShapeBoxes("live_pack","z_full_test",c));
+            require(stairBoxes==2,"Stair preset did not register two Minecraft collision volumes: "+stairBoxes);
+            require(slabBoxes==1&&fullBoxes==1,"Slab or Full Block preset did not register as one collision volume");
             context.runOnClient(client -> ((FormzScreen) client.gui.screen()).selectTab("live_pack"));
             context.waitTicks(5);
             context.takeScreenshot("2_menu_after_reload");
@@ -188,6 +193,45 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Open Editor",false);
             context.waitTicks(10);
             context.takeScreenshot("8_studio_preview");
+            assertResponsive(context);
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                for(int i=0;i<12;i++) screen.mouseScrolled(screen.width-20,screen.height/2.0,0,-1);
+            });
+            require(context.computeOnClient(c->readInt(c.gui.screen(),"panelScroll"))>0,
+                    "Studio panel did not scroll down");
+            studioButton(context,"Block sound:",true);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Block Sound")),
+                    "Block Sound selector did not open");
+            assertResponsive(context);
+            String previewSound=context.computeOnClient(c->net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.keySet().stream()
+                    .filter(id->id.getNamespace().equals("minecraft")&&id.getPath().startsWith("block."))
+                    .findFirst().orElseThrow().toString());
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("Sound ID")){box.setValue(previewSound);return;}
+                throw new AssertionError("Custom sound ID field missing");
+            });
+            studioButton(context,"Play",false);
+            studioButton(context,"Use ID",false);
+            require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).get("sound").getAsString().equals(previewSound)),
+                    "Sound selector did not apply the registered sound");
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                screen.mouseScrolled(screen.width-20,screen.height/2.0,0,-1);
+            });
+            studioButton(context,"Configure on-use actions",true);
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Use Actions")),
+                    "Use actions settings did not open");
+            assertResponsive(context);
+            studioButton(context,"+ Add action",false);
+            studioButton(context,"Apply",false);
+            require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("on_use").size()==1),
+                    "Use action editor did not persist the added action");
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                for(int i=0;i<20;i++) screen.mouseScrolled(screen.width-20,screen.height/2.0,0,1);
+            });
             studioButton(context,"Model Editor",false);
             context.waitTicks(5);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Model Workspace")),
@@ -210,36 +254,24 @@ public class FormzClientTest implements FabricClientGameTest {
                     "Selected model part did not open its inspector");
             studioButton(context,"Back",false);
             studioButton(context,"Clear",false);
-            studioButton(context,"Next",true);
-            studioButton(context,"Choose from pack",false);
-            studioButton(context,"textures/",true);
-            studioButton(context,"Next",true);
-            studioButton(context,"Custom Size",true);
+            context.runOnClient(c->c.gui.screen().mouseScrolled(c.gui.screen().width-20,
+                    c.gui.screen().height/2.0,0,-1));
             context.runOnClient(c->{
-                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.AbstractSliderButton slider
-                        && slider.getMessage().getString().startsWith("Width")) {
-                    var click=new MouseButtonEvent(slider.getX()+slider.getWidth()*.7,slider.getY()+10,
-                            new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0));
-                    c.gui.screen().mouseClicked(click,false);c.gui.screen().mouseReleased(click);break;
+                boolean id=false,name=false;
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box) {
+                    if(box.getMessage().getString().equals("ID")){box.setValue("studio_test");id=true;}
+                    if(box.getMessage().getString().equals("Display name")){box.setValue("Studio Test");name=true;}
                 }
-                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
-                        && box.getMessage().getString().equals("Width exact value")) {box.setValue("2");return;}
-                throw new AssertionError("Width slider input missing");
+                if(!id||!name)throw new AssertionError("Identity fields missing from the unified editor");
             });
-            context.runOnClient(c->{
-                for(var child:c.gui.screen().children()) if(child instanceof Button b
-                        && b.getMessage().getString().contains("Custom Size")) {b.onPress(new KeyEvent(0,0,0));return;}
-                throw new AssertionError("Custom Size button missing");
-            });
-            studioButton(context,"Advanced",false);
             context.runOnClient(c->{
                 var screen=c.gui.screen();
                 for(int i=0;i<20;i++) screen.mouseScrolled(screen.width-20,screen.height/2.0,0,-1);
             });
             int maximumScroll=context.computeOnClient(c->readInt(c.gui.screen(),"maxPanelScroll"));
-            require(maximumScroll>0,"Advanced settings did not expose a scroll range");
+            require(maximumScroll>0,"Unified settings did not expose a scroll range");
             require(context.computeOnClient(c->readInt(c.gui.screen(),"panelScroll"))==maximumScroll,
-                    "Mouse wheel did not clamp at the bottom of Advanced settings");
+                    "Mouse wheel did not clamp at the bottom of unified settings");
             context.runOnClient(c->{
                 var screen=c.gui.screen();
                 var top=new MouseButtonEvent(screen.width-5,76,new MouseButtonInfo(
@@ -253,71 +285,59 @@ public class FormzClientTest implements FabricClientGameTest {
             });
             require(context.computeOnClient(c->readInt(c.gui.screen(),"panelScroll"))<maximumScroll,
                     "Dragging the scrollbar thumb did not move it");
-            context.takeScreenshot("studio_advanced_scroll");
+            context.takeScreenshot("studio_unified_settings_scroll");
             var beforeDetect=context.computeOnClient(c->readEditorDocument(c.gui.screen()));
-            var dimensionsBeforeDetect=beforeDetect.getAsJsonObject("dimensions").deepCopy();
+            var dimensionsBeforeDetect=beforeDetect.has("dimensions")?beforeDetect.getAsJsonObject("dimensions").deepCopy():new com.google.gson.JsonObject();
             String modelBeforeDetect=beforeDetect.get("model").getAsString();
-            String textureBeforeDetect=beforeDetect.get("texture").getAsString();
+            String textureBeforeDetect=beforeDetect.has("texture")?beforeDetect.get("texture").getAsString():null;
             studioButton(context,"Detect collision",false);
             var detected=context.computeOnClient(c->readEditorDocument(c.gui.screen()));
-            require(detected.getAsJsonObject("dimensions").equals(dimensionsBeforeDetect),
+            require(java.util.Objects.equals(detected.getAsJsonObject("dimensions"),dimensionsBeforeDetect.isEmpty()?null:dimensionsBeforeDetect),
                     "Detect collision changed structure dimensions");
             require(detected.get("model").getAsString().equals(modelBeforeDetect),
                     "Detect collision changed the visual model reference");
-            require(detected.get("texture").getAsString().equals(textureBeforeDetect),
+            require(java.util.Objects.equals(detected.has("texture")?detected.get("texture").getAsString():null,textureBeforeDetect),
                     "Detect collision changed the visual texture reference");
-            require(detected.has("collision") && detected.getAsJsonArray("collision").size()==1,
-                    "Detect collision did not write one collision box");
-            studioButton(context,"Basic",false);
-            studioButton(context,"Collision manager",false);
+            require(detected.has("collisions") && detected.getAsJsonArray("collisions").size()==1
+                            && detected.getAsJsonArray("collisions").get(0).getAsJsonObject().has("preset"),
+                    "Detect collision did not select a supported collision preset");
+            studioButton(context,"Collision & sitting editor",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision Manager")),
                     "Collision manager did not open");
             assertResponsive(context);
             context.waitTicks(5);
-            context.takeScreenshot("10_shape_workspace");
-            studioButton(context,"+ Add",false);
-            context.runOnClient(c->{
-                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
-                        && box.getMessage().getString().equals("Position X")) {box.setValue("0.125");return;}
-                throw new AssertionError("Shape position input missing");
-            });
-            studioButton(context,"Apply transform",false);
-            studioButton(context,"Duplicate",false);
-            studioButton(context,"Rename collision",false);
-            for(int i=0;i<17;i++)studioButton(context,"+ Add",false);
+            context.takeScreenshot("10_collision_preset_editor");
+            studioButton(context,"Stair",false);
+            studioButton(context,"Position: 1",true);
+            studioButton(context,"Can Sit On Here · Off",false);
+            studioButton(context,"Lock Body · On",false);
+            assertResponsive(context);
+            for(int i=0;i<35;i++)studioButton(context,"+ Add collision",false);
             context.runOnClient(c->{
                 var screen=c.gui.screen();
                 screen.mouseScrolled(10,110,0,-1);
             });
             require(context.computeOnClient(c->readInt(c.gui.screen(),"first"))>0,
                     "Collision list mouse-wheel scrolling did not advance");
-            context.takeScreenshot("10_collision_manager_multiple");
+            studioButton(context,"− Remove collision",false);
+            context.takeScreenshot("10_collision_preset_editor_scrolled");
             studioButton(context,"Apply",false);
             var multiCollisions=context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("collisions").deepCopy());
-            require(multiCollisions.size()>=19,"Collision manager did not preserve 10+ independent boxes");
+            require(multiCollisions.size()>=35,"Collision manager did not preserve independent preset definitions");
             var collisionIds=new java.util.HashSet<String>();
             for(var value:multiCollisions)require(collisionIds.add(value.getAsJsonObject().get("id").getAsString()),
                     "Collision IDs were duplicated");
-            studioButton(context,"Next",true);
-            studioButton(context,"Seats: Off",false);
-            studioButton(context,"Edit seats in 3D",false);
-            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Seat Editor")),
-                    "Seat workspace did not open");
-            assertResponsive(context);
-            context.waitTicks(5);
-            context.takeScreenshot("11_seat_workspace");
-            studioButton(context,"+ Add",false);
-            studioButton(context,"Default",false);
-            studioButton(context,"Apply",false);
             studioButton(context,"Save",false);
             var project=store.list().stream().filter(p->p.id().equals("studio_test")).findFirst().orElseThrow();
             var saved=store.open(project);
-            require(saved.getAsJsonObject("sitting").getAsJsonArray("points").size()==2,
-                    "Studio did not save the second seat");
-            require(saved.getAsJsonArray("collisions").size()>=19,
+            require(saved.getAsJsonArray("collisions").size()>=35,
                     "Studio did not save the independent collision definitions");
-            require(saved.getAsJsonObject("dimensions").get("width").getAsInt()==2,
-                    "Studio did not save the size controls");
+            require(saved.getAsJsonArray("collisions").get(0).getAsJsonObject().get("preset").getAsString().equals("STAIR"),
+                    "Collision preset did not survive saving");
+            var parsed=dev.formz.core.content.DefinitionParser.block(saved);
+            require(parsed.sitting().enabled()&&parsed.sitting().points().size()==1,
+                    "Per-collision sitting did not survive saving and reloading");
+            require(!parsed.sitting().points().getFirst().lockBody(),"Per-collision Lock Body did not persist");
             context.runOnClient(c->c.gui.setScreen(null));
             store.delete(project);
         } catch(Exception e) {throw new AssertionError("Studio workflow failed",e);}
@@ -547,6 +567,10 @@ public class FormzClientTest implements FabricClientGameTest {
                         .append("],\"enabled\":").append(i!=3).append('}');
             }
             block.append("]}");Files.writeString(pack.resolve("blocks/z_collision_test.json"),block.toString());
+            for(String[] preset:new String[][]{{"z_stair_test","STAIR","1"},{"z_slab_test","SLAB","2"},{"z_full_test","FULL_BLOCK","1"}}) {
+                String json="{\"id\":\""+preset[0]+"\",\"name\":\"Preset Test\",\"model\":\"models/sofa.json\",\"texture\":\"textures/gold.png\",\"collisions\":[{\"id\":\"preset_1\",\"preset\":\""+preset[1]+"\",\"position\":"+preset[2]+"}]}";
+                Files.writeString(pack.resolve("blocks/"+preset[0]+".json"),json);
+            }
             Files.copy(packs.resolve("modern_furniture/models/sofa.json"), pack.resolve("models/sofa.json"));
             Files.copy(packs.resolve("decoration_blocks/textures/lantern_post.png"), pack.resolve("textures/gold.png"));
         } catch (IOException e) {
@@ -556,5 +580,10 @@ public class FormzClientTest implements FabricClientGameTest {
 
     private static void require(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
+    }
+    private static int presetShapeBoxes(String packId,String id,net.minecraft.client.Minecraft context) {
+        var entry=FormzContent.entries().stream().filter(e->e.packId().equals(packId)&&e.id().equals(id)).findFirst().orElseThrow();
+        var block=((BlockItem)entry.item()).getBlock();
+        return block.defaultBlockState().getCollisionShape(context.level,BlockPos.ZERO,CollisionContext.empty()).toAabbs().size();
     }
 }

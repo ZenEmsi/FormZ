@@ -10,6 +10,7 @@ import dev.formz.core.model.Mesh;
 import dev.formz.core.model.ModelLoader;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.content.HitboxConfig;
+import dev.formz.core.content.CollisionPreset;
 import dev.formz.core.content.ModelCollisionFit;
 import dev.formz.core.content.HeightMode;
 import dev.formz.core.studio.ProjectHistory;
@@ -34,6 +35,7 @@ import javax.imageio.ImageIO;
 
 /** Edits runtime definitions, preserving fields unknown to the form. */
 final class StudioEditor extends Screen {
+    private record PanelLabel(String text,int x,int y) {}
     private record Field(String key, String type) {}
     private final Screen parent;
     private final String lockedNamespace;
@@ -44,6 +46,7 @@ final class StudioEditor extends Screen {
     private String namespace, savedNamespace, message = "", raw = "", previewKey = "";
     private String assetIssue="", validationKey="", validationMessage="";
     private final Map<String, String> invalid = new HashMap<>();
+    private final java.util.List<PanelLabel> panelLabels=new java.util.ArrayList<>();
     private int page;
     private int panelScroll;
     private boolean draggingPanelScroll;
@@ -52,7 +55,7 @@ final class StudioEditor extends Screen {
     private double panX,panY;
     private enum Mode { BASIC, ADVANCED, EXPERT }
     private enum Tool { ORBIT, ADD_SEAT, SEATS, BOXES }
-    private Mode mode=Mode.BASIC;
+    private Mode mode=Mode.ADVANCED;
     private Tool tool=Tool.ORBIT;
     private int step,selectedSeat=-1,selectedBox=-1,dragSeat=-1,dragBox=-1,dragHandle;
     private int selectedPart=-1;
@@ -236,11 +239,13 @@ final class StudioEditor extends Screen {
         history.updateGesture(next);
     }
     private String lastName="";
+    private void panelLabel(String text,int x,int y){panelLabels.add(new PanelLabel(text,x,y));}
     private static String slug(String s) {
         return s.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","").substring(0,
                 Math.min(60,s.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","").length()));
     }
     @Override protected void init() {
+        panelLabels.clear();
         int s=split(),right=width-s-12,x=s+4;
         panelScroll=Math.min(panelScroll,maxPanelScroll());
         int actionW=width<260?34:48,saveW=width<260?40:56,gap=4;
@@ -252,16 +257,7 @@ final class StudioEditor extends Screen {
         int modelW=Math.min(78,Math.max(52,s-84));
         button("Model Editor",4,30,modelW,this::openModelWorkspace,"Edit cubes in the source model.");
         button("Parts",modelW+8,30,Math.max(36,s-modelW-12),()->minecraft.gui.setScreen(new SelectionList()),"Select model parts, seats, or hitboxes.");
-        int tab=Math.max(30,(right-4)/3);
-        for(Mode m:Mode.values()) {
-            button((mode==m?"• ":"")+switch(m){case BASIC->"Basic";case ADVANCED->"Advanced";case EXPERT->"Expert";},
-                    x+m.ordinal()*(tab+2),30,tab,()->{
-                        mode=m;panelScroll=0;clearSelection();tool=Tool.ORBIT;page=m==Mode.ADVANCED?2:0;sectionOpen=true;refresh();
-                    },switch(m){case BASIC->"Guided creation";case ADVANCED->"Shapes, seats and structure";case EXPERT->"Technical configuration and JSON";});
-        }
-        if(mode==Mode.BASIC) {
-            initBasic(x,right);
-        } else initTechnical(x,right);
+        initAdvanced(x,right);
         cameraButtons();
         if(hasSelection()) {
             int bar=height-49;
@@ -342,9 +338,16 @@ final class StudioEditor extends Screen {
         }
     }
     private boolean panelVisible(int y,int h) { return y>=76 && y+h<=height-48; }
+    private void panelButton(String label,int x,int y,int w,Runnable action) {
+        panelButton(label,x,y,w,action,"");
+    }
+    private void panelButton(String label,int x,int y,int w,Runnable action,String tooltip) {
+        int at=y-panelScroll;
+        if(panelVisible(at,20)) button(label,x,at,w,action,tooltip);
+    }
     private int panelContentHeight() {
         if(mode==Mode.EXPERT)return 165;
-        if(mode==Mode.ADVANCED)return kind==ProjectStore.Kind.ITEM?720:610;
+        if(mode==Mode.ADVANCED)return kind==ProjectStore.Kind.ITEM?980:610;
         return switch(step) {case 0->155;case 1->185;case 2->customSize?230:170;case 3->kind==ProjectStore.Kind.ITEM?170:230;default->150;};
     }
     private int maxPanelScroll() { return Math.max(0,panelContentHeight()-(height-124)); }
@@ -361,39 +364,78 @@ final class StudioEditor extends Screen {
         } else {
             EditBox box=new EditBox(font,x,at+15,w,19,Component.literal(label));
             box.setMaxLength(field.type.equals("json")?8192:512);box.setValue(value(field));
+            if(field.key.equals("@namespace")&&lockedNamespace!=null)box.setEditable(false);
             box.setResponder(v->change(field,v));addRenderableWidget(box);
         }
     }
+    private void soundPicker(int x,int y,int w) {
+        String selected=value(f("sound","text"));String shown=selected.isBlank()?"wood":selected;
+        panelButton("Block sound: "+shown,x,y,w,()->minecraft.gui.setScreen(new SoundSelector(this,shown,
+                sound->{change(f("sound","text"),sound);previewKey="";refresh();})));
+    }
+    private void openPackAssets() {
+        try {
+            store.packRoot(namespace);
+            minecraft.gui.setScreen(new PackAssetPicker(this,store,namespace,this::selectAsset));
+        } catch(FormzException e) {message="Save or create the pack first: "+e.getMessage();}
+    }
+    private int actionCount(String key) {
+        try {return history.current().getAsJsonArray(key).size();}catch(RuntimeException ignored){return 0;}
+    }
+    private void openActionEditor(String key) {
+        JsonArray initial=history.current().has(key)&&history.current().get(key).isJsonArray()
+                ?history.current().getAsJsonArray(key):new JsonArray();
+        minecraft.gui.setScreen(new ActionEditor(this,initial,actions->{
+            JsonObject next=history.current();next.add(key,actions.deepCopy());replaceHistory(next);refresh();
+        }));
+    }
     private void initAdvanced(int x,int w) {
-        int y=72;
+        panelLabel(kind==ProjectStore.Kind.ITEM?"Item properties":"Block properties",x,61);
+        int y=78;
+        panelLabel("Identity",x,y);y+=17;
+        panelLabel(lockedNamespace==null?"Namespace":"Namespace · locked",x,y);panelField(f("@namespace","text"),"Namespace",x,y,w);y+=43;
+        panelLabel("ID",x,y);panelField(f("id","text"),"ID",x,y,w);y+=43;
+        panelLabel("Display name",x,y);panelField(f("name","text"),"Display name",x,y,w);y+=43;
+        panelLabel("Description",x,y);panelField(f("description","text"),"Description",x,y,w);y+=47;
         if(kind!=ProjectStore.Kind.ITEM) {
-            panelField(f("model","text"),"Model",x,y,w);y+=43;
-            panelField(f("texture","text"),"Texture",x,y,w);y+=47;
-            button("Height: "+(value(f("height","text")).equals("HALF_BLOCK")?"Half block":"Full block"),x,y-panelScroll,w,()->{
-                String h=value(f("height","text"));change(f("height","text"),h.equals("HALF_BLOCK")?"FULL_BLOCK":"HALF_BLOCK");refresh();});y+=25;
-            panelField(f("sound","text"),"Block sound",x,y,w);y+=47;
-            button("Detect collision",x,y-panelScroll,w,()->{detectCollision(true);refresh();},"Replace collision definitions with one box fitted to the model.");y+=24;
-            button("Collision manager",x,y-panelScroll,w,()->openShapes(false));y+=24;
-            button("Shape details",x,y-panelScroll,w,()->minecraft.gui.setScreen(new HitboxEditor()));y+=34;
-            boolean enabled=seatsEnabled();
-            button(enabled?"Seats: On":"Seats: Off",x,y-panelScroll,w,()->toggleSeats(!enabled));y+=24;
-            button("Edit seats in 3D",x,y-panelScroll,w,()->openShapes(true));y+=24;
-            button("Seat details",x,y-panelScroll,w,this::openSeats);y+=34;
-            var d=dimensions();int[] vals={d.width(),d.height(),d.depth()};String[] keys={"dimensions.width","dimensions.height","dimensions.depth"};
-            for(int i=0;i<3;i++){Field f=f(keys[i],"number");numeric(f,x,y-panelScroll,w,new Range(1,6,1,vals[i]));y+=25;}
-            button("Edit structure shapes in 3D",x,y-panelScroll,w,()->openShapes(false));y+=34;
-            panelField(f("on_use","json"),"Use actions (JSON)",x,y,w);y+=47;
+            panelLabel("Assets and sound",x,y);y+=17;
+            panelLabel("Model",x,y);panelField(f("model","text"),"Model",x,y,w);y+=43;
+            panelLabel("Texture",x,y);panelField(f("texture","text"),"Texture",x,y,w);y+=47;
+            int half=(w-4)/2;
+            panelButton("Import model",x,y,half,()->importFile(false),"Copy a model file into this pack.");
+            panelButton("Import texture",x+half+4,y,w-half-4,()->importFile(true),"Copy a texture file into this pack.");y+=24;
+            panelButton("Browse pack assets",x,y,w,this::openPackAssets,"Choose an existing model or texture from this pack.");y+=30;
+            soundPicker(x,y,w);y+=28;
+            panelLabel("Collision and use",x,y);y+=17;
+            panelButton("Detect collision",x,y,w,()->{detectCollision(true);refresh();},"Estimate a supported preset from the imported model.");y+=24;
+            panelButton("Collision & sitting editor",x,y,w,()->openShapes(false),"Manage collision presets, position, sitting and Lock Body.");y+=34;
+            panelLabel("Use behavior",x,y);
+            panelButton("Configure on-use actions · "+actionCount("on_use"),x,y,w,
+                    ()->openActionEditor("on_use"),"Messages, registered sounds, status effects, and healing.");y+=29;
             if(kind==ProjectStore.Kind.BLOCK) {
+                panelLabel("Block durability",x,y);
                 panelField(f("hardness","number"),"Hardness",x,y,w);y+=43;
+                panelLabel("Resistance",x,y);
                 panelField(f("resistance","number"),"Resistance",x,y,w);
             }
         } else {
-            for(Field f: new Field[]{f("model","text"),f("texture","text"),f("max_stack_size","number"),f("durability","number"),
-                    f("rarity","text"),f("cooldown_ticks","number"),f("on_use","json"),f("on_attack","json"),
+            panelLabel("Assets",x,y);y+=17;
+            panelLabel("Model",x,y);panelField(f("model","text"),"Model",x,y,w);y+=43;
+            panelLabel("Texture",x,y);panelField(f("texture","text"),"Texture",x,y,w);y+=47;
+            int half=(w-4)/2;
+            panelButton("Import model",x,y,half,()->importFile(false),"Copy a model file into this pack.");
+            panelButton("Import texture",x+half+4,y,w-half-4,()->importFile(true),"Copy a texture file into this pack.");y+=24;
+            panelButton("Browse pack assets",x,y,w,this::openPackAssets,"Choose an existing model or texture from this pack.");y+=30;
+            panelLabel("Item settings",x,y);y+=17;
+            for(Field f: new Field[]{f("max_stack_size","number"),f("durability","number"),
+                    f("rarity","text"),f("cooldown_ticks","number"),
                     f("fire_resistant","bool"),f("glint","bool"),f("enchantability","number"),f("mining_speed","number"),
                     f("food.nutrition","number"),f("food.saturation","number"),f("food.always_edible","bool"),f("food.consume_seconds","number")}) {
-                panelField(f,f.key,x,y,w);y+=43;
+                panelLabel(f.key,x,y);panelField(f,f.key,x,y,w);y+=43;
             }
+            panelLabel("Use behavior",x,y);
+            panelButton("On-use actions · "+actionCount("on_use"),x,y,w,()->openActionEditor("on_use"));y+=24;
+            panelButton("On-attack actions · "+actionCount("on_attack"),x,y,w,()->openActionEditor("on_attack"));
         }
     }
     private boolean shapePage() {
@@ -403,43 +445,20 @@ final class StudioEditor extends Screen {
     private void initShapeSettings(int x,int w) {
         int offset=panelScroll;
         if(page==2) {
-            String height=value(f("height","text"));
-            button("Height: "+(height.equals("HALF_BLOCK")?"Half block":"Full block"),x,82-offset,w,()->{
-                change(f("height","text"),height.equals("HALF_BLOCK")?"FULL_BLOCK":"HALF_BLOCK");refresh();
-            });
-            int soundY=116-offset;
-            if(panelVisible(soundY,20)) {
-                EditBox sound=new EditBox(font,x,soundY,w,20,Component.literal("Block sound"));
-                sound.setValue(value(f("sound","text")));sound.setResponder(v->change(f("sound","text"),v));addRenderableWidget(sound);
-            }
-            button("Detect collision",x,140-offset,w,()->{ detectCollision(true); refresh(); },"Estimate collision boxes from the imported model.");
-            button("Collision manager",x,164-offset,w,()->openShapes(false),"Manage independent collision boxes for this block.");
-            button("Shape details",x,188-offset,w,()->minecraft.gui.setScreen(new HitboxEditor()));
+            soundPicker(x,82,w);
+            button("Detect collision",x,109-offset,w,()->{ detectCollision(true); refresh(); },"Estimate a supported preset from the imported model.");
+            button("Collision & sitting editor",x,133-offset,w,()->openShapes(false));
+            button("Shape details",x,167-offset,w,()->minecraft.gui.setScreen(new HitboxEditor()));
         } else if(page==3) {
-            button("Edit seats in 3D",x,82-offset,w,()->openShapes(true));
-            button("Seat details",x,105-offset,w,this::openSeats);
+            button("Collision & sitting editor",x,82-offset,w,()->openShapes(false));
             Field actions=f("on_use","json");
-            EditBox box=new EditBox(font,x,150-offset,w,20,Component.literal("Use actions"));
+            EditBox box=new EditBox(font,x,120-offset,w,20,Component.literal("On-use actions"));
             box.setMaxLength(8192);box.setValue(value(actions));box.setResponder(v->change(actions,v));addRenderableWidget(box);
         } else if(page==4) {
-            boolean on=seatsEnabled();
-            button(on?"Seating: On":"Seating: Off",x,82-offset,w,()->toggleSeats(!on));
-            button("Edit seats in 3D",x,105-offset,w,()->openShapes(true));
-            button("Seat details",x,128-offset,w,this::openSeats,"Edit occupancy, priority and interaction bounds.");
+            button("Collision & sitting editor",x,82-offset,w,()->openShapes(false));
+            button("Sitting is configured per collision",x,106-offset,w,()->openShapes(false));
         } else {
-            var d=dimensions();
-            for(int axis=0;axis<3;axis++) {
-                int a=axis;double value=axis==0?d.width():axis==1?d.height():d.depth();
-                int controlY=82-offset+axis*23;
-                if(!panelVisible(controlY,24)) continue;
-                NumberControl.add(widget->addRenderableWidget(widget),font,x,controlY,w,
-                        new String[]{"Width","Height","Depth"}[axis],value,1,6,1,1,n->{
-                    var current=dimensions();int[] v={current.width(),current.height(),current.depth()};v[a]=(int)n;
-                    JsonObject next=history.current(),dim=container(next,"dimensions.width",true);
-                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);replaceHistory(next);
-                });
-            }
-            button("Edit shapes in 3D",x,153-offset,w,()->openShapes(false));
+            button("Open collision editor",x,111-offset,w,()->openShapes(false));
         }
     }
     private void openShapes(boolean seats) {
@@ -1256,9 +1275,15 @@ final class StudioEditor extends Screen {
             var fitted=ModelCollisionFit.fit(mesh.bounds(),dimensions(),
                     value(f("height","text")).equals("HALF_BLOCK")?HeightMode.HALF_BLOCK:HeightMode.FULL_BLOCK);
             var box=fitted.collision();
-            JsonArray boxes=new JsonArray();
-            boxes.add(vector(box.minX(),box.minY(),box.minZ(),box.maxX(),box.maxY(),box.maxZ()));
-            next.remove("collisions");next.remove("collision");
+            JsonArray boxes=new JsonArray();JsonObject detected=new JsonObject();
+            detected.addProperty("id","detected_1");
+            boolean slab=box.maxY()-box.minY()<=.55;
+            detected.addProperty("preset",slab?"SLAB":"FULL_BLOCK");
+            detected.addProperty("position",slab&&box.minY()>=.25?2:1);
+            detected.addProperty("enabled",true);detected.addProperty("can_sit_on_here",false);
+            detected.addProperty("sit_height",0);detected.addProperty("lock_body",true);boxes.add(detected);
+            next.remove("collision");
+            next.remove("collisions");
             if(next.has("hitboxes")) {
                 JsonArray keep=new JsonArray();for(var e:next.getAsJsonArray("hitboxes")) {
                     JsonObject hitbox=e.getAsJsonObject();
@@ -1266,11 +1291,11 @@ final class StudioEditor extends Screen {
                 }
                 next.add("hitboxes",keep);
             }
-            next.add("collision",boxes);
+            next.add("collisions",boxes);
             clipped=fitted.clipped();
         } catch(FormzException e) {message=e.getMessage();return;}
         replaceHistory(next); armed=false;
-        message=clipped?"Collision trimmed: model too wide. Raise Width/Depth.":"Collision fitted to model bounds.";
+        message=clipped?"Collision preset estimated; model extends beyond the supported bounds.":"Collision preset estimated from model height.";
     }
     private void save() {
         if (!invalid.isEmpty()) { message = invalid.values().iterator().next(); return; }
@@ -1569,11 +1594,16 @@ final class StudioEditor extends Screen {
                 if(data.has("collisions")) for(var entry:data.getAsJsonArray("collisions")) {
                     JsonObject collision=entry.getAsJsonObject();
                     if(collision.has("enabled")&&!collision.get("enabled").getAsBoolean())continue;
-                    double[] v=Json.vector(collision.get("box"),6,"collision box");
-                    var config=new HitboxConfig(collision.get("id").getAsString(),HitboxConfig.Kind.COLLISION,
-                            new dev.formz.core.content.Box(v[0],v[1],v[2],v[3],v[4],v[5]),
-                            collision.has("rotation")?collision.get("rotation").getAsDouble():0,0,0,0,true);
-                    var b=config.bounds();box(g,new double[]{b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ()},0xFF70B9F0);
+                    CollisionPreset preset=CollisionPreset.parse(collision.has("preset")?collision.get("preset").getAsString():null);
+                    if(preset!=null)for(var b:preset.boxes(collision.has("position")?collision.get("position").getAsInt():1))
+                        box(g,new double[]{b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ()},0xFF70B9F0);
+                    else {
+                        double[] v=Json.vector(collision.get("box"),6,"collision box");
+                        var config=new HitboxConfig(collision.get("id").getAsString(),HitboxConfig.Kind.COLLISION,
+                                new dev.formz.core.content.Box(v[0],v[1],v[2],v[3],v[4],v[5]),
+                                collision.has("rotation")?collision.get("rotation").getAsDouble():0,0,0,0,true);
+                        var b=config.bounds();box(g,new double[]{b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ()},0xFF70B9F0);
+                    }
                 }
                 if(data.has("hitboxes")) {
                     int drawn=0,partIndex=0;
@@ -1681,15 +1711,13 @@ final class StudioEditor extends Screen {
             if(panelVisible(78-panelScroll,12))g.text(font,"Namespace",left,78-panelScroll,0xFFB9C8C1,false);
             if(panelVisible(109-panelScroll,12))g.text(font,"ID",left,109-panelScroll,0xFFB9C8C1,false);
         } else {
-            g.text(font,"Advanced settings",left,61,0xFFE8F0EA,false);
-            if(kind!=ProjectStore.Kind.ITEM) {
-                String[] labels={"Model","Texture","Physical shape","Block sound","Seats","Structure size","Use actions (JSON)"};
-                int[] ys={72,115,162,187,316,398,507};
-                for(int i=0;i<labels.length;i++)if(panelVisible(ys[i]-panelScroll,12))g.text(font,labels[i],left,ys[i]-panelScroll,0xFFB9C8C1,false);
-            } else {
-                String[] labels={"Model","Texture","Stack size","Durability","Rarity","Cooldown","On use","On attack","Fire resistant","Glint","Enchantability","Mining speed","Nutrition","Saturation","Always edible","Consume seconds"};
-                for(int i=0;i<labels.length;i++){int yy=72-panelScroll+i*43;if(panelVisible(yy,12))g.text(font,labels[i],left,yy,0xFFB9C8C1,false);}
+            g.text(font,"Settings",left,61,0xFFE8F0EA,false);
+            g.enableScissor(split()+2,54,width-8,height-48);
+            for(PanelLabel label:panelLabels) {
+                int yy=label.y()-panelScroll;
+                if(panelVisible(yy,12))g.text(font,label.text(),label.x(),yy,0xFFB9C8C1,false);
             }
+            g.disableScissor();
         }
         String help=tool==Tool.ADD_SEAT?"Click to add seat":tool==Tool.SEATS?
                 "Drag seat · Shift: raise · Rotate: button":"Drag: orbit · Right-drag: pan · Wheel: zoom";
