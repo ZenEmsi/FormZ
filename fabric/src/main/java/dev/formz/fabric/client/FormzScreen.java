@@ -71,7 +71,13 @@ public final class FormzScreen extends Screen {
     @Override protected void init() {
         clearWidgets();
         int x = left(), y = top();
-        if (page == Page.PACKS) return;
+        if (page == Page.PACKS) {
+            addRenderableWidget(Button.builder(Component.literal("FormZ Studio"), b -> minecraft.gui.setScreen(new StudioScreen()))
+                    .bounds(x + 8, y + 208, 135, 18).build());
+            addRenderableWidget(Button.builder(Component.translatable("formz.menu.reload"), b -> reload())
+                    .bounds(x + 147, y + 208, 135, 18).build());
+            return;
+        }
         addRenderableWidget(Button.builder(Component.literal("< Pack"), b -> backToPacks())
                 .bounds(x + 8, y + 8, 44, 16).build());
         search = new EditBox(font, x + 152, y + 8, 130, 16, Component.translatable("formz.menu.search"));
@@ -124,20 +130,35 @@ public final class FormzScreen extends Screen {
     }
     private void refresh() { clearWidgets(); init(); }
 
+    private void reload() {
+        if (minecraft.level != null && !minecraft.hasSingleplayerServer()) {
+            setStatus("Muat ulang pack hanya tersedia di singleplayer."); return;
+        }
+        try {
+            var report = FormzContent.reload();
+            minecraft.reloadResourcePacks();
+            setStatus("Muat ulang: " + report.packs() + " pack, " + report.entries() + " item, " + report.errors() + " kesalahan.");
+        } catch (FormzException e) {
+            LoggerFactory.getLogger("FormZ").error(e.getMessage(), e);
+            setStatus(e.getMessage());
+        }
+    }
+
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         int x = left(), y = top();
         panel(g, x, y, WINDOW_WIDTH, WINDOW_HEIGHT);
         if (page == Page.PACKS) drawPackPage(g, x, y, mouseX, mouseY);
         else drawContentPage(g, x, y, mouseX, mouseY);
         if (tutorialOpen) drawTutorial(g, mouseX, mouseY);
-        if (System.currentTimeMillis() < statusUntil)
+        if (page == Page.CONTENT && System.currentTimeMillis() < statusUntil)
             g.text(font, ellipsis(status.getString(), 270), x + 8, y + 222, 0xFF303030, false);
         super.extractRenderState(g, mouseX, mouseY, delta);
     }
 
     private void drawPackPage(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
         g.text(font, Component.translatable("formz.menu.title"), x + 8, y + 8, TEXT, false);
-        g.text(font, Component.literal("Pilih content pack"), x + 8, y + 19, TEXT, false);
+        String subtitle = System.currentTimeMillis() < statusUntil ? status.getString() : "Pilih content pack";
+        g.text(font, Component.literal(ellipsis(subtitle, 274)), x + 8, y + 19, TEXT, false);
         buttonShell(g, x + 264, y + 6, 18, 18, "?");
         List<PackCard> cards = packs();
         int rows = (cards.size() + 1) / 2;
