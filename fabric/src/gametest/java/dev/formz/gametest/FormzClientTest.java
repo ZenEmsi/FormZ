@@ -212,6 +212,44 @@ public class FormzClientTest implements FabricClientGameTest {
                         && b.getMessage().getString().contains("Custom Size")) {b.onPress(new KeyEvent(0,0,0));return;}
                 throw new AssertionError("Custom Size button missing");
             });
+            studioButton(context,"Advanced",false);
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                for(int i=0;i<20;i++) screen.mouseScrolled(screen.width-20,screen.height/2.0,0,-1);
+            });
+            int maximumScroll=context.computeOnClient(c->readInt(c.gui.screen(),"maxPanelScroll"));
+            require(maximumScroll>0,"Advanced settings did not expose a scroll range");
+            require(context.computeOnClient(c->readInt(c.gui.screen(),"panelScroll"))==maximumScroll,
+                    "Mouse wheel did not clamp at the bottom of Advanced settings");
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                var top=new MouseButtonEvent(screen.width-5,76,new MouseButtonInfo(
+                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0));
+                screen.mouseClicked(top,false);
+                var bottom=new MouseButtonEvent(screen.width-5,screen.height-49,new MouseButtonInfo(
+                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0));
+                screen.mouseDragged(bottom,0,screen.height-125);
+                screen.mouseReleased(bottom);
+                for(int i=0;i<4;i++) screen.mouseScrolled(screen.width-20,screen.height/2.0,0,1);
+            });
+            require(context.computeOnClient(c->readInt(c.gui.screen(),"panelScroll"))<maximumScroll,
+                    "Dragging the scrollbar thumb did not move it");
+            context.takeScreenshot("studio_advanced_scroll");
+            var beforeDetect=context.computeOnClient(c->readEditorDocument(c.gui.screen()));
+            var dimensionsBeforeDetect=beforeDetect.getAsJsonObject("dimensions").deepCopy();
+            String modelBeforeDetect=beforeDetect.get("model").getAsString();
+            String textureBeforeDetect=beforeDetect.get("texture").getAsString();
+            studioButton(context,"Detect collision",false);
+            var detected=context.computeOnClient(c->readEditorDocument(c.gui.screen()));
+            require(detected.getAsJsonObject("dimensions").equals(dimensionsBeforeDetect),
+                    "Detect collision changed structure dimensions");
+            require(detected.get("model").getAsString().equals(modelBeforeDetect),
+                    "Detect collision changed the visual model reference");
+            require(detected.get("texture").getAsString().equals(textureBeforeDetect),
+                    "Detect collision changed the visual texture reference");
+            require(detected.has("collision") && detected.getAsJsonArray("collision").size()==1,
+                    "Detect collision did not write one collision box");
+            studioButton(context,"Basic",false);
             studioButton(context,"Edit collision & selection",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision & Selection")),
                     "Shape workspace did not open");
@@ -421,6 +459,25 @@ public class FormzClientTest implements FabricClientGameTest {
 
     private static boolean onServer(TestSingleplayerContext world, Predicate<ServerPlayer> test) {
         return world.getServer().computeOnServer(server -> test.test(server.getPlayerList().getPlayers().get(0)));
+    }
+
+    private static int readInt(Object target,String methodName) {
+        try {
+            try {
+                var method=target.getClass().getDeclaredMethod(methodName);method.setAccessible(true);
+                return ((Number)method.invoke(target)).intValue();
+            } catch(NoSuchMethodException missingMethod) {
+                var field=target.getClass().getDeclaredField(methodName);field.setAccessible(true);
+                return ((Number)field.get(target)).intValue();
+            }
+        } catch(ReflectiveOperationException e) {throw new AssertionError("Could not read editor scroll state",e);}
+    }
+
+    private static com.google.gson.JsonObject readEditorDocument(Object target) {
+        try {
+            var field=target.getClass().getDeclaredField("history");field.setAccessible(true);
+            return ((dev.formz.core.studio.ProjectHistory)field.get(target)).current();
+        } catch(ReflectiveOperationException e) {throw new AssertionError("Could not read editor document",e);}
     }
 
     private static void click(ClientGameTestContext context, int cell) {

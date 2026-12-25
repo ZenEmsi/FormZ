@@ -44,6 +44,8 @@ final class StudioEditor extends Screen {
     private final Map<String, String> invalid = new HashMap<>();
     private int page;
     private int panelScroll;
+    private boolean draggingPanelScroll;
+    private int panelScrollDragOffset;
     private double yaw = 35, pitch = 25, zoom = 1;
     private double panX,panY;
     private enum Mode { BASIC, ADVANCED, EXPERT }
@@ -132,7 +134,7 @@ final class StudioEditor extends Screen {
         button(label,x,y,w,action,null);
     }
     private void button(String label,int x,int y,int w,Runnable action,String hint) {
-        if(x>=split() && (((y>=26 && y<56 && y!=30)) || (y>=56 && y<height-30 && y+20>height-48))) return;
+        if(x>=split() && y>=26 && y<height-30 && y!=30 && (y<76 || y+20>height-48)) return;
         var b=new FlatButton(label,x,y,w,action);
         if(hint!=null) b.setTooltip(Tooltip.create(Component.literal(hint)));
         addRenderableWidget(b);
@@ -185,7 +187,7 @@ final class StudioEditor extends Screen {
         };
     }
     private void numeric(Field field,int x,int y,int w,Range r) {
-        if(x>=split() && (y<56 || y+24>height-48)) return;
+        if(x>=split() && (y<76 || y+24>height-48)) return;
         double initial=r.initial();
         try {if(!value(field).isBlank()) initial=Double.parseDouble(value(field));} catch(NumberFormatException ignored) {}
         NumberControl.add(widget->addRenderableWidget(widget),font,x,y,w,leaf(field.key),initial,
@@ -238,7 +240,7 @@ final class StudioEditor extends Screen {
     }
     @Override protected void init() {
         int s=split(),right=width-s-12,x=s+4;
-        panelScroll=Math.min(panelScroll,Math.max(0,panelContentHeight()-(height-104)));
+        panelScroll=Math.min(panelScroll,maxPanelScroll());
         int actionW=width<260?34:48,saveW=width<260?40:56,gap=4;
         int saveX=width-saveW-4,redoX=saveX-gap-actionW,undoX=redoX-gap-actionW;
         button("Back",4,4,actionW,this::onClose);
@@ -337,13 +339,13 @@ final class StudioEditor extends Screen {
             });
         }
     }
-    private boolean panelVisible(int y,int h) { return y>=56 && y+h<=height-48; }
+    private boolean panelVisible(int y,int h) { return y>=76 && y+h<=height-48; }
     private int panelContentHeight() {
         if(mode==Mode.EXPERT)return 165;
         if(mode==Mode.ADVANCED)return kind==ProjectStore.Kind.ITEM?720:610;
         return switch(step) {case 0->155;case 1->185;case 2->customSize?230:170;case 3->kind==ProjectStore.Kind.ITEM?170:230;default->150;};
     }
-    private int maxPanelScroll() { return Math.max(0,panelContentHeight()-(height-104)); }
+    private int maxPanelScroll() { return Math.max(0,panelContentHeight()-(height-124)); }
     private void panelField(Field field,String label,int x,int y,int w) {
         int at=y-panelScroll;
         if(!panelVisible(at,38)) return;
@@ -403,8 +405,11 @@ final class StudioEditor extends Screen {
             button("Height: "+(height.equals("HALF_BLOCK")?"Half block":"Full block"),x,82-offset,w,()->{
                 change(f("height","text"),height.equals("HALF_BLOCK")?"FULL_BLOCK":"HALF_BLOCK");refresh();
             });
-            EditBox sound=new EditBox(font,x,116-offset,w,20,Component.literal("Block sound"));
-            sound.setValue(value(f("sound","text")));sound.setResponder(v->change(f("sound","text"),v));addRenderableWidget(sound);
+            int soundY=116-offset;
+            if(panelVisible(soundY,20)) {
+                EditBox sound=new EditBox(font,x,soundY,w,20,Component.literal("Block sound"));
+                sound.setValue(value(f("sound","text")));sound.setResponder(v->change(f("sound","text"),v));addRenderableWidget(sound);
+            }
             button("Detect collision",x,140-offset,w,()->{ detectCollision(true); refresh(); },"Estimate collision boxes from the imported model.");
             button("Edit collision & selection",x,164-offset,w,()->openShapes(false),"Move and resize shapes in the 3D viewport.");
             button("Shape details",x,188-offset,w,()->minecraft.gui.setScreen(new HitboxEditor()));
@@ -423,7 +428,9 @@ final class StudioEditor extends Screen {
             var d=dimensions();
             for(int axis=0;axis<3;axis++) {
                 int a=axis;double value=axis==0?d.width():axis==1?d.height():d.depth();
-                NumberControl.add(widget->addRenderableWidget(widget),font,x,82-offset+axis*23,w,
+                int controlY=82-offset+axis*23;
+                if(!panelVisible(controlY,24)) continue;
+                NumberControl.add(widget->addRenderableWidget(widget),font,x,controlY,w,
                         new String[]{"Width","Height","Depth"}[axis],value,1,6,1,1,n->{
                     var current=dimensions();int[] v={current.width(),current.height(),current.depth()};v[a]=(int)n;
                     JsonObject next=history.current(),dim=container(next,"dimensions.width",true);
@@ -1238,27 +1245,21 @@ final class StudioEditor extends Screen {
         if(mesh==null) {message="Import a model before detecting collision.";return;}
         double[] source=mesh.bounds(),b=new double[6];
         var size=dimensions();
-        double[] shiftedMin=new double[3],shiftedMax=new double[3];
-        int[] limits={size.width(),size.height(),size.depth()};
+        double[] shiftedMin=new double[3];
+        double[] limits={size.width(),size.height()*(value(f("height","text")).equals("HALF_BLOCK")?.5:1),size.depth()};
         for(int axis:new int[]{0,2}) {
             double shift=source[axis]<-1e-7?-source[axis]:0;
-            shiftedMin[axis]=source[axis]+shift;shiftedMax[axis]=source[axis+3]+shift;
-            limits[axis]=Math.max(limits[axis],Math.min(6,Math.max(1,(int)Math.ceil(shiftedMax[axis]-1e-7))));
-        }
-        double[] limit={limits[0],size.height()*(value(f("height","text")).equals("HALF_BLOCK")?.5:1),limits[2]};
-        if(limits[0]!=size.width() || limits[2]!=size.depth()) {
-            JsonObject d=container(next,"dimensions.width",true);
-            d.addProperty("width",limits[0]);d.addProperty("depth",limits[2]);
+            shiftedMin[axis]=source[axis]+shift;
         }
         for(int i=0;i<3;i++) {
             double shift=i==1&&source[i]<-1e-7?-source[i]:i!=1?shiftedMin[i]-source[i]:0;
-            b[i]=Math.max(0,Math.min(limit[i],source[i]+shift));
-            b[i+3]=Math.max(0,Math.min(limit[i],source[i+3]+shift));
+            b[i]=Math.max(0,Math.min(limits[i],source[i]+shift));
+            b[i+3]=Math.max(0,Math.min(limits[i],source[i+3]+shift));
             if(b[i]>=b[i+3]) {message="Model bounds do not overlap the current structure size.";return;}
         }
         JsonArray boxes=new JsonArray(); boxes.add(vector(b));
         next.add("collision",boxes); replaceHistory(next); armed=false;
-        message="Collision fitted to model bounds; structure height was left unchanged.";
+        message="Collision fitted inside the existing structure size.";
     }
     private void save() {
         if (!invalid.isEmpty()) { message = invalid.values().iterator().next(); return; }
@@ -1335,6 +1336,15 @@ final class StudioEditor extends Screen {
         } catch(Exception e) {return -1;}
     }
     @Override public boolean mouseClicked(MouseButtonEvent event,boolean doubleClick) {
+        int top=76,trackH=Math.max(1,height-124),max=maxPanelScroll();
+        if(max>0 && event.x()>=width-10 && event.x()<width-2 && event.y()>=top && event.y()<top+trackH) {
+            int thumb=Math.max(18,trackH*trackH/(trackH+max));
+            int thumbY=top+(trackH-thumb)*panelScroll/max;
+            draggingPanelScroll=true;
+            if(event.y()>=thumbY && event.y()<thumbY+thumb) panelScrollDragOffset=(int)event.y()-thumbY;
+            else {panelScrollDragOffset=thumb/2;setPanelScrollFromMouse(event.y());}
+            return true;
+        }
         double x=event.x(),y=event.y();
         int backW=width<260?34:48; if(!(x>=4 && x<4+backW && y>=4 && y<24))armed=false;
         if(split()>=120 && x>=split()-82 && x<split()-4 && y>=30 && y<50)
@@ -1387,6 +1397,7 @@ final class StudioEditor extends Screen {
         draggingView=true; return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent event,double dx,double dy) {
+        if(draggingPanelScroll) {setPanelScrollFromMouse(event.y());return true;}
         if(draggingPart && viewport.view()!=null) {
             var p=plane(event.x(),event.y(),dragPlane);
             JsonObject next=dragOriginal.deepCopy();
@@ -1434,6 +1445,7 @@ final class StudioEditor extends Screen {
         return super.mouseDragged(event,dx,dy);
     }
     @Override public boolean mouseReleased(MouseButtonEvent event) {
+        if(draggingPanelScroll) {draggingPanelScroll=false;return true;}
         if(draggingPart || draggingView) {
             if(draggingPart) history.endGesture();
             draggingPart=false;draggingView=false;return true;
@@ -1442,12 +1454,18 @@ final class StudioEditor extends Screen {
     }
     @Override public boolean mouseScrolled(double x,double y,double sx,double sy) {
         if(inViewport(x,y)) {zoom=clamp(zoom*Math.pow(1.15,sy),.3,4);return true;}
-        if(x>=split() && y>=56 && y<height-48 && maxPanelScroll()>0) {
+        if(x>=split() && y>=76 && y<height-48 && maxPanelScroll()>0) {
             int next=Math.max(0,Math.min(maxPanelScroll(),panelScroll+(sy>0?-28:28)));
             if(next!=panelScroll){panelScroll=next;refresh();}
             return true;
         }
         return super.mouseScrolled(x,y,sx,sy);
+    }
+    private void setPanelScrollFromMouse(double mouseY) {
+        int top=76,trackH=Math.max(1,height-124),max=maxPanelScroll();
+        int thumb=Math.max(18,trackH*trackH/(trackH+max));
+        panelScroll=Math.max(0,Math.min(max,(int)Math.round((mouseY-top-panelScrollDragOffset)*(double)max/Math.max(1,trackH-thumb))));
+        refresh();
     }
     @Override public boolean keyPressed(KeyEvent event) {
         if(armed && event.key()!=InputConstants.KEY_ESCAPE)armed=false;
@@ -1665,9 +1683,10 @@ final class StudioEditor extends Screen {
         }
         g.text(font,font.plainSubstrByWidth(status,Math.max(1,width-split()-20)),left,height-38,0xFFFFCC77,false);
         if(maxPanelScroll()>0) {
-            int trackH=Math.max(20,height-112),thumb=Math.max(18,trackH*(trackH)/(trackH+maxPanelScroll()));
-            int ty=56+(trackH-thumb)*panelScroll/maxPanelScroll();
-            g.fill(width-7,56,width-4,56+trackH,0xFF3B4650);g.fill(width-7,ty,width-4,ty+thumb,0xFF9BA8B4);
+            int trackY=76,trackH=Math.max(1,height-124),max=maxPanelScroll();
+            int thumb=Math.max(18,trackH*trackH/(trackH+max));
+            int ty=trackY+(trackH-thumb)*panelScroll/max;
+            g.fill(width-7,trackY,width-4,trackY+trackH,0xFF3B4650);g.fill(width-7,ty,width-4,ty+thumb,0xFF9BA8B4);
         }
         super.extractRenderState(g,mx,my,delta);
     }
