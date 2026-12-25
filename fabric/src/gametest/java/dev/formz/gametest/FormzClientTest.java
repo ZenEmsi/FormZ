@@ -50,7 +50,14 @@ public class FormzClientTest implements FabricClientGameTest {
             require(first.startsWith("formz:"), "the menu did not give an item, got " + first);
 
             addPack(context.computeOnClient(client -> FormzContent.packDirectory()));
-            context.clickScreenButton("formz.menu.reload");
+            // Reload sits on the pack page and is drawn by the screen itself, so it is clicked by position.
+            studioButton(context, "< Pack", false);
+            context.runOnClient(client -> {
+                var screen = client.gui.screen();
+                int x = Math.max(0, (screen.width - 290) / 2), y = Math.max(0, (screen.height - 234) / 2);
+                screen.mouseClicked(new MouseButtonEvent(x + 242, y + 15, new MouseButtonInfo(
+                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+            });
             context.waitTicks(200);
             require(context.computeOnClient(client -> FormzContent.entries().stream()
                     .anyMatch(e -> e.packId().equals("live_pack"))), "the new pack was not loaded");
