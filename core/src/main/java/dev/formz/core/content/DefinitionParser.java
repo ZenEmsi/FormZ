@@ -175,8 +175,18 @@ public final class DefinitionParser {
                 CollisionPreset preset=CollisionPreset.parse(Json.string(c,"preset",null));
                 if(c.has("preset")&&preset==null)throw new FormzException("Unknown collision preset for "+id);
                 if(preset!=null) {
-                    int position=Json.integer(c,"position",1,1,2);
-                    for(Box box:preset.boxes(position)) {
+                    List<Box> presetBoxes;
+                    if(c.has("grid_position")||c.has("grid_size")) {
+                        if(!c.has("grid_position")||!c.has("grid_size"))
+                            throw new FormzException("Collision "+id+" needs both grid_position and grid_size.");
+                        int[] position=integerVector(c.get("grid_position"),"collision "+id+" grid_position",-1,7);
+                        int[] dimensions=integerVector(c.get("grid_size"),"collision "+id+" grid_size",1,8);
+                        presetBoxes=preset.boxes(position,dimensions);
+                    } else {
+                        int position=Json.integer(c,"position",1,1,2);
+                        presetBoxes=preset.boxes(position);
+                    }
+                    for(Box box:presetBoxes) {
                         if(!collisionInside(box,height,size))
                             throw new FormzException("Collision "+id+" must fit inside the declared structure dimensions");
                         result.add(box);
@@ -213,6 +223,16 @@ public final class DefinitionParser {
         double side = StructureSize.OVERHANG;
         return b.minX() >= -side && b.minY() >= 0 && b.minZ() >= -side && b.maxX() <= size.width() + side
                 && b.maxY() <= size.height() * height.height() && b.maxZ() <= size.depth() + side;
+    }
+
+    private static int[] integerVector(JsonElement element,String what,int min,int max) throws FormzException {
+        double[] values=Json.vector(element,3,what);int[] result=new int[3];
+        for(int i=0;i<3;i++) {
+            if(values[i]!=Math.rint(values[i])||values[i]<min||values[i]>max)
+                throw new FormzException("\""+what+"\" values must be whole numbers from "+min+" to "+max);
+            result[i]=(int)values[i];
+        }
+        return result;
     }
 
     private static Box hitbox(JsonObject o, HeightMode height) throws FormzException {

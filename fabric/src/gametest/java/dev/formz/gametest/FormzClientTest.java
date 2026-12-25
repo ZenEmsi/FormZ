@@ -308,8 +308,30 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitTicks(5);
             context.takeScreenshot("10_collision_preset_editor");
             studioButton(context,"Stair",false);
-            studioButton(context,"Position: 1",true);
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        &&box.getMessage().getString().equals("Position X")){box.setValue("1.2");return;}
+                throw new AssertionError("Integer collision position input missing");
+            });
+            studioButton(context,"Apply position & size",false);
+            require(context.computeOnClient(c->!readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
+                            .get(0).getAsJsonObject().has("grid_position")),
+                    "Collision editor accepted a decimal position value");
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box) {
+                    String key=box.getMessage().getString();
+                    if(key.equals("Position X"))box.setValue("1");
+                    else if(key.equals("Position Y")||key.equals("Position Z"))box.setValue("0");
+                    else if(key.startsWith("Size "))box.setValue("1");
+                }
+            });
+            studioButton(context,"Apply position & size",false);
+            require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
+                            .get(0).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==1),
+                    "Integer collision position did not persist");
+            context.runOnClient(c->{for(int i=0;i<20;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"Can Sit On Here · Off",false);
+            context.runOnClient(c->{for(int i=0;i<45;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"Lock Body · On",false);
             assertResponsive(context);
             for(int i=0;i<35;i++)studioButton(context,"+ Add collision",false);
@@ -319,6 +341,7 @@ public class FormzClientTest implements FabricClientGameTest {
             });
             require(context.computeOnClient(c->readInt(c.gui.screen(),"first"))>0,
                     "Collision list mouse-wheel scrolling did not advance");
+            context.runOnClient(c->{for(int i=0;i<94;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"− Remove collision",false);
             context.takeScreenshot("10_collision_preset_editor_scrolled");
             studioButton(context,"Apply",false);

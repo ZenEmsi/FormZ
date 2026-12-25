@@ -81,7 +81,8 @@ public class ShapeDocumentTest {
         assertEquals(2,CollisionPreset.STAIR.boxes(2).size());
         assertEquals(.5,CollisionPreset.STAIR.boxes(2).get(0).minY(),0);
         assertEquals(.5,CollisionPreset.SLAB.boxes(1).get(0).maxY(),0);
-        assertEquals(2,collision.get("position").getAsInt());
+        assertFalse(collision.has("position"));
+        assertEquals(1,collision.getAsJsonArray("grid_size").get(0).getAsInt());
         assertEquals("STAIR",collision.get("preset").getAsString());
         assertTrue(collision.get("can_sit_on_here").getAsBoolean());
         assertEquals(.2,collision.get("sit_height").getAsDouble(),0);
@@ -102,5 +103,20 @@ public class ShapeDocumentTest {
         var seat=parsed.sitting().points().getFirst();assertEquals(.5,seat.position().x(),0);
         assertEquals(1.2,seat.position().y(),0);assertEquals(.5,seat.position().z(),0);
         assertFalse(seat.lockBody());
+    }
+    @Test public void integerCollisionGridAllowsDecimalSeatHeightAndRejectsDecimalCoordinates() throws Exception {
+        JsonObject root=new JsonObject();root.addProperty("id","integer_grid");root.addProperty("name","Integer grid");
+        root.addProperty("model","models/grid.json");
+        JsonObject collision=new JsonObject();collision.addProperty("id","surface");collision.addProperty("preset","SLAB");
+        collision.add("grid_position",vector(0,0,0));collision.add("grid_size",vector(1,1,1));
+        collision.addProperty("can_sit_on_here",true);collision.addProperty("sit_height",.25);
+        var list=new com.google.gson.JsonArray();list.add(collision);root.add("collisions",list);
+        var parsed=DefinitionParser.block(root);
+        assertEquals(.75,parsed.sitting().points().getFirst().position().y(),0);
+        collision.add("grid_position",vector(0,1.2,0));
+        assertThrows(FormzException.class,()->DefinitionParser.block(root));
+    }
+    private static com.google.gson.JsonArray vector(double x,double y,double z) {
+        var result=new com.google.gson.JsonArray();result.add(x);result.add(y);result.add(z);return result;
     }
 }

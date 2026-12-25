@@ -57,7 +57,7 @@ The Studio model tools cover cube-based edits and common pack tasks. They do not
 
 - **Content Editor:** one scrollable properties panel groups identity, assets, sound, collision, and use behavior. Name and description stay alongside the ID.
 - **3D preview:** orbit with left-drag, pan with right-drag, and zoom with the wheel.
-- **Collision editor:** add or remove named collisions, choose Stair, Slab, or Full Block, and switch Position 1/2. Sitting and Lock Body settings live on each collision; the preview highlights each collision and marks sitting surfaces.
+- **Collision editor:** add or remove named collisions, choose Stair, Slab, or Full Block, and set integer Position X/Y/Z and Size X/Y/Z values. Decimal coordinates and sizes are rejected; sitting height remains decimal. Sitting and Lock Body settings live on each collision; the preview highlights each collision and marks sitting surfaces.
 - **Collision detection:** estimates a supported preset from the imported model height.
 - **Sound selector:** search, preview, and select registered Minecraft or mod sound events without typing an identifier.
 - **Use actions:** a dedicated editor configures messages, sounds, status effects, and healing for use or attack actions.
@@ -173,7 +173,7 @@ Example furniture definition for a three-cell-wide piece:
 }
 ```
 
-`position` is restricted to `1` or `2`: Position 1 is the lower stair/slab shape and Position 2 is the upper shape. Full Block occupies the whole block at either position. `sit_height` is a vertical offset above the selected collision surface.
+Legacy `position` is restricted to `1` or `2` for lower/upper stair or slab shapes. New editor entries use integer `grid_position` and `grid_size` vectors in whole block units. `sit_height` remains a vertical offset above the selected collision surface and can be fractional.
 
 Supported definition fields include:
 
@@ -184,7 +184,7 @@ Supported definition fields include:
 | `dimensions` | Blocks, furniture | `width`, `height`, `depth`; each is 1–6 and defaults to 1. |
 | `height` | Blocks, furniture | Legacy-compatible `FULL_BLOCK` or `HALF_BLOCK` field. The current editor does not expose a separate Block Height control. |
 | `collision` | Blocks, furniture | Legacy array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes. Existing definitions continue to load. |
-| `collisions` | Blocks, furniture | Up to 216 independent definitions. New editor entries use `{ "id", "preset", "position", "enabled", "can_sit_on_here", "sit_height", "lock_body" }`. Legacy entries with `box` and optional `rotation` remain supported. Disabled collisions are saved but not registered at runtime. |
+| `collisions` | Blocks, furniture | Up to 216 independent definitions. New editor entries use `{ "id", "preset", "grid_position": [x,y,z], "grid_size": [x,y,z], "enabled", "can_sit_on_here", "sit_height", "lock_body" }`. Grid position and size use whole block units; `sit_height` may be fractional. Legacy entries with `position` 1/2 or `box` and optional `rotation` remain supported. Disabled collisions are saved but not registered at runtime. |
 | `hitbox` | Blocks, furniture | Legacy single interaction/selection box. |
 | `hitboxes` | Blocks, furniture | Up to 32 named per-cell boxes with `id`, `type`, `box`, and optional `rotation`, `offset`, and `enabled`. Types: `COLLISION`, `INTERACTION`, `SELECTION`, `CUSTOM`. Rotated bounds must remain inside one cell. |
 | `sitting` | Blocks, furniture | Legacy `points`, `positions`/`position`, and `max_occupants` remain supported. New editor seats are generated from collisions with `can_sit_on_here`. |

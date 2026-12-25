@@ -9,6 +9,7 @@ import dev.formz.core.content.CollisionPreset;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.io.Json;
 import java.util.HashSet;
+import java.util.List;
 
 /** Editing helpers for cell-local shapes and independent seat points. */
 public final class ShapeDocument {
@@ -110,6 +111,7 @@ public final class ShapeDocument {
         if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");
         JsonObject c=new JsonObject();c.addProperty("id",uniqueId(list,"collision"));
         c.addProperty("preset",CollisionPreset.FULL_BLOCK.name());c.addProperty("position",1);
+        c.add("grid_position",vector(0,0,0));c.add("grid_size",vector(1,1,1));
         c.addProperty("can_sit_on_here",false);c.addProperty("sit_height",0);c.addProperty("lock_body",true);
         c.add("box",vector(0,0,0,1,1,1));c.addProperty("enabled",true);list.add(c);return list.size()-1;
     }
@@ -127,10 +129,45 @@ public final class ShapeDocument {
     }
     public static void setCollisionPreset(JsonObject collision,CollisionPreset preset,int position) {
         int p=position==2?2:1;
-        collision.addProperty("preset",preset.name());collision.addProperty("position",p);
+        collision.addProperty("preset",preset.name());
+        if(collision.has("grid_position")&&collision.has("grid_size")) {
+            collision.remove("position");return;
+        }
+        collision.addProperty("position",p);
         double minY=preset==CollisionPreset.SLAB&&p==2?.5:0;
         double maxY=preset==CollisionPreset.SLAB&&p==1?.5:1;
         collision.add("box",vector(0,minY,0,1,maxY,1));
+    }
+    public static int[] collisionGrid(JsonObject collision,String key,int[] fallback) {
+        if(!collision.has(key)||!collision.get(key).isJsonArray())return fallback.clone();
+        try {
+            double[] values=Json.vector(collision.get(key),3,key);int[] result=new int[3];
+            for(int i=0;i<3;i++)result[i]=(int)Math.rint(values[i]);
+            return result;
+        } catch(FormzException e){return fallback.clone();}
+    }
+    public static List<Box> collisionBoxes(JsonObject collision) {
+        CollisionPreset preset=collisionPreset(collision);
+        if(preset==null)return List.of();
+        if(collision.has("grid_position")&&collision.has("grid_size"))
+            return preset.boxes(collisionGrid(collision,"grid_position",new int[]{0,0,0}),
+                    collisionGrid(collision,"grid_size",new int[]{1,1,1}));
+        return preset.boxes(collisionPosition(collision));
+    }
+    public static void setCollisionGrid(JsonObject collision,int[] position,int[] dimensions,
+                                        StructureSize structure,double maxHeight) throws FormzException {
+        if(position.length!=3||dimensions.length!=3)throw new FormzException("Position and size need X, Y, and Z values.");
+        for(int n:dimensions)if(n<1||n>8)throw new FormzException("Collision size must be a whole number from 1 to 8.");
+        Box outer=new Box(position[0],position[1],position[2],position[0]+dimensions[0],
+                position[1]+dimensions[1],position[2]+dimensions[2]);
+        double side=StructureSize.OVERHANG+1e-9;
+        if(outer.minX() < -side||outer.minY()<0||outer.minZ() < -side
+                ||outer.maxX()>structure.width()+side||outer.maxY()>maxHeight+1e-9
+                ||outer.maxZ()>structure.depth()+side)
+            throw new FormzException("Integer collision bounds must fit inside the structure (with 1 block side overhang).");
+        collision.add("grid_position",vector(position[0],position[1],position[2]));
+        collision.add("grid_size",vector(dimensions[0],dimensions[1],dimensions[2]));
+        collision.add("box",vector(outer.minX(),outer.minY(),outer.minZ(),outer.maxX(),outer.maxY(),outer.maxZ()));
     }
     public static int duplicateCollision(JsonObject root,int index) {
         JsonArray list=root.getAsJsonArray("collisions");if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");
