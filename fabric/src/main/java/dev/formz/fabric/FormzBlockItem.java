@@ -22,7 +22,7 @@ final class FormzBlockItem extends BlockItem {
     }
     @Override protected boolean canPlace(BlockPlaceContext context, BlockState state) {
         if(!super.canPlace(context,state)) {
-            obstruction(context, context.getClickedPos(), "Tidak cukup ruang untuk menempatkan konten ini.");
+            obstruction(context, context.getClickedPos(), "There is not enough room to place this content.");
             return false;
         }
         var size=block.size();
@@ -34,13 +34,13 @@ final class FormzBlockItem extends BlockItem {
             BlockPos pos=origin.offset(cell.x(),cell.y(),cell.z());
             if(pos.equals(origin)) continue;
             if(!level.isInWorldBounds(pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) {
-                obstruction(context, pos, "Sebagian konten berada di luar area yang bisa dibangun."); return false;
+                obstruction(context, pos, "Part of this content is outside the buildable area."); return false;
             }
             if(!level.getBlockState(pos).isAir() || !level.isUnobstructed(part,pos,collision)) {
-                obstruction(context, pos, "Terhalang di posisi " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + "."); return false;
+                obstruction(context, pos, "Blocked at " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + "."); return false;
             }
             if(player!=null && !player.mayUseItemAt(pos,context.getClickedFace(),context.getItemInHand())) {
-                obstruction(context, pos, "Kamu tidak punya izin untuk menempatkan konten di posisi ini."); return false;
+                obstruction(context, pos, "You do not have permission to place content here."); return false;
             }
         }
         return true;

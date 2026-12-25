@@ -189,7 +189,7 @@ public final class StudioScreen extends Screen {
         return super.mouseDragged(e,dx,dy);
     }
     @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent e){dragging=false;return super.mouseReleased(e);}
-    @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){int max=Math.max(0,totalRows()-2);scroll=Math.max(0,Math.min(max,scroll+(sy>0?-1:1)));return true;}
+    @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){int max=Math.max(0,totalRows()-2),next=Math.max(0,Math.min(max,scroll+(sy>0?-1:1)));if(next!=scroll){scroll=next;refresh();}return true;}
     @Override public void onClose(){minecraft.gui.setScreen(new FormzScreen());}
     @Override public boolean isPauseScreen(){return false;}
     private static void panel(GuiGraphicsExtractor g,int x,int y,int w,int h){g.fill(x,y,x+w,y+h,0xFF000000);g.fill(x+1,y+1,x+w-1,y+h-1,PANEL);g.fill(x+1,y+1,x+w-2,y+3,0xFFFFFFFF);g.fill(x+1,y+1,x+3,y+h-2,0xFFFFFFFF);g.fill(x+2,y+h-3,x+w-1,y+h-1,0xFF555555);g.fill(x+w-3,y+2,x+w-1,y+h-1,0xFF555555);}

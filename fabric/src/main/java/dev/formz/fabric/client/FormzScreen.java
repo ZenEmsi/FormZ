@@ -333,6 +333,7 @@ public final class FormzScreen extends Screen {
         if (selected == null) { setStatus("Select an item first."); return; }
         if (!selected.placeable()) { setStatus("This content is preview-only."); return; }
         if (minecraft.player == null) { setStatus("Open a world first."); return; }
+        if (!minecraft.player.hasInfiniteMaterials()) { setStatus("Taking items requires Creative mode."); return; }
         ItemStack stack = new ItemStack(selected.item());
         stack.setCount(count);
         if (minecraft.hasSingleplayerServer()) {
@@ -356,7 +357,6 @@ public final class FormzScreen extends Screen {
             });
             return;
         }
-        if (!minecraft.player.hasInfiniteMaterials()) { setStatus("Taking items requires Creative mode."); return; }
         ItemStack remaining = stack.copy();
         Inventory inventory = minecraft.player.getInventory();
         for (int i = 0; i < 36 && !remaining.isEmpty(); i++) {
