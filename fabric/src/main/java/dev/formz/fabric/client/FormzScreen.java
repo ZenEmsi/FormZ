@@ -85,11 +85,11 @@ public final class FormzScreen extends Screen {
         search.setValue(query);
         search.setResponder(value -> { query = value; scroll = 0; selected = null; });
         addRenderableWidget(search);
-        addRenderableWidget(Button.builder(Component.literal("Ambil 1"), b -> take(1))
+        addRenderableWidget(Button.builder(Component.literal("Take 1"), b -> take(1))
                 .bounds(x + 188, y + 164, 90, 16).build());
-        addRenderableWidget(Button.builder(Component.literal("Ambil 64"), b -> take(64))
+        addRenderableWidget(Button.builder(Component.literal("Take 64"), b -> take(64))
                 .bounds(x + 188, y + 183, 90, 16).build());
-        addRenderableWidget(Button.builder(Component.literal("☆ Favorit"), b -> toggleFavorite())
+        addRenderableWidget(Button.builder(Component.literal("☆ Favorite"), b -> toggleFavorite())
                 .bounds(x + 188, y + 202, 90, 16).build());
     }
 
@@ -97,7 +97,7 @@ public final class FormzScreen extends Screen {
         Map<String, List<FormzContent.Entry>> grouped = new LinkedHashMap<>();
         for (var e : FormzContent.entries()) grouped.computeIfAbsent(e.packId(), ignored -> new ArrayList<>()).add(e);
         List<PackCard> result = new ArrayList<>();
-        result.add(new PackCard("", "Semua", FormzContent.entries().size(), FormzContent.entries().stream()
+        result.add(new PackCard("", "All", FormzContent.entries().size(), FormzContent.entries().stream()
                 .filter(FormzContent.Entry::placeable).findFirst().orElse(null)));
         grouped.forEach((id, entries) -> result.add(new PackCard(id, entries.getFirst().packName(), entries.size(),
                 entries.stream().filter(FormzContent.Entry::placeable).findFirst().orElse(null))));
@@ -132,12 +132,12 @@ public final class FormzScreen extends Screen {
 
     private void reload() {
         if (minecraft.level != null && !minecraft.hasSingleplayerServer()) {
-            setStatus("Muat ulang pack hanya tersedia di singleplayer."); return;
+            setStatus("Reload is only available in singleplayer."); return;
         }
         try {
             var report = FormzContent.reload();
             minecraft.reloadResourcePacks();
-            setStatus("Muat ulang: " + report.packs() + " pack, " + report.entries() + " item, " + report.errors() + " kesalahan.");
+            setStatus("Reloaded " + report.packs() + " packs, " + report.entries() + " items, " + report.errors() + " errors.");
         } catch (FormzException e) {
             LoggerFactory.getLogger("FormZ").error(e.getMessage(), e);
             setStatus(e.getMessage());
@@ -157,7 +157,7 @@ public final class FormzScreen extends Screen {
 
     private void drawPackPage(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
         g.text(font, Component.translatable("formz.menu.title"), x + 8, y + 8, TEXT, false);
-        String subtitle = System.currentTimeMillis() < statusUntil ? status.getString() : "Pilih content pack";
+        String subtitle = System.currentTimeMillis() < statusUntil ? status.getString() : "Choose a content pack";
         g.text(font, Component.literal(ellipsis(subtitle, 274)), x + 8, y + 19, TEXT, false);
         buttonShell(g, x + 264, y + 6, 18, 18, "?");
         List<PackCard> cards = packs();
@@ -176,14 +176,14 @@ public final class FormzScreen extends Screen {
                 g.item(new ItemStack(card.icon().item()), cx + 12, cy + 11);
             else g.text(font, Component.literal("F"), cx + 17, cy + 16, WHITE, true);
             g.text(font, Component.literal(ellipsis(card.name(), 90)), cx + 42, cy + 8, WHITE, true);
-            g.text(font, Component.literal(card.count() + " item"), cx + 42, cy + 23, 0xFFE8E8E8, true);
+            g.text(font, Component.literal(card.count() + (card.count() == 1 ? " item" : " items")), cx + 42, cy + 23, 0xFFE8E8E8, true);
             if (over && font.width(card.name()) > 90) tooltip(g, card.name(), mx, my);
         }
         if (rows > 4) drawPackScrollbar(g, x, y, rows, max);
     }
 
     private void drawContentPage(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
-        String name = packId.isEmpty() ? "Semua pack" : packs().stream().filter(p -> p.id().equals(packId))
+        String name = packId.isEmpty() ? "All packs" : packs().stream().filter(p -> p.id().equals(packId))
                 .map(PackCard::name).findFirst().orElse(packId);
         g.text(font, Component.literal(ellipsis(name, 92)), x + 56, y + 12, TEXT, false);
         if (font.width(name) > 92 && inside(mx, my, x + 56, y + 8, 92, 16)) tooltip(g, name, mx, my);
@@ -213,11 +213,11 @@ public final class FormzScreen extends Screen {
             if (hovered.item() != null) g.setTooltipForNextFrame(font, new ItemStack(hovered.item()), mx, my);
             if (font.width(label) > CELL * 5 && hovered.item() == null) tooltip(g, label, mx, my);
         }
-        if (entries.isEmpty()) g.text(font, Component.literal("Tidak ada item"), x + 8, y + 50, TEXT, false);
+        if (entries.isEmpty()) g.text(font, Component.literal("No items"), x + 8, y + 50, TEXT, false);
     }
 
     private void drawTabs(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
-        String[] labels = {"Semua", "Blok +", "Item", "Favorit", "Terakhir", "Paket"};
+        String[] labels = {"All", "Blocks+", "Items", "Favorites", "Recent", "Packs"};
         for (int i = 0; i < 6; i++) {
             int tx = x + 8 + i * 46;
             boolean active = i < 5 && filter.ordinal() == i;
@@ -229,8 +229,8 @@ public final class FormzScreen extends Screen {
     private void drawDetails(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
         slotBox(g, x + 184, y + 46, 98, 180, SLOT);
         if (selected == null) {
-            g.text(font, Component.literal("Pilih item"), x + 191, y + 54, WHITE, true);
-            g.text(font, Component.literal("untuk melihat info"), x + 191, y + 65, WHITE, true);
+            g.text(font, Component.literal("Select an item"), x + 191, y + 54, WHITE, true);
+            g.text(font, Component.literal("to view details"), x + 191, y + 65, WHITE, true);
             return;
         }
         if (selected.item() != null) g.item(new ItemStack(selected.item()), x + 224, y + 54);
@@ -238,8 +238,8 @@ public final class FormzScreen extends Screen {
         g.text(font, Component.literal(ellipsis(fullName, 84)), x + 191, y + 82, WHITE, true);
         g.text(font, Component.literal(ellipsis(selected.packName(), 84)), x + 191, y + 96, 0xFFE8E8E8, true);
         String info = switch (selected.definition()) {
-            case dev.formz.core.content.ContentDefinition.Furniture f -> "Furnitur · " + f.size().width() + "×" + f.size().height() + "×" + f.size().depth();
-            case dev.formz.core.content.ContentDefinition.Block b -> "Blok · " + b.size().width() + "×" + b.size().height() + "×" + b.size().depth();
+            case dev.formz.core.content.ContentDefinition.Furniture f -> "Furniture · " + f.size().width() + "×" + f.size().height() + "×" + f.size().depth();
+            case dev.formz.core.content.ContentDefinition.Block b -> "Block · " + b.size().width() + "×" + b.size().height() + "×" + b.size().depth();
             case dev.formz.core.content.ContentDefinition.Item i -> "Item · stack " + i.maxStackSize();
             default -> selected.kind().name();
         };
@@ -250,8 +250,8 @@ public final class FormzScreen extends Screen {
         if (font.width(selected.packName()) > 84 && inside(mx, my, x + 191, y + 94, 84, 14)) tooltip(g, selected.packName(), mx, my);
         if (font.width(info) > 84 && inside(mx, my, x + 191, y + 107, 84, 14)) tooltip(g, info, mx, my);
         if (font.width(description) > 84 && inside(mx, my, x + 191, y + 120, 84, 14)) tooltip(g, description, mx, my);
-        if (!selected.placeable()) g.text(font, Component.literal("Preview saja"), x + 191, y + 140, 0xFFFFCC77, true);
-        if (FAVORITES.contains(selected.key())) g.text(font, Component.literal("★ Favorit"), x + 191, y + 151, 0xFFFFFF77, true);
+        if (!selected.placeable()) g.text(font, Component.literal("Preview only"), x + 191, y + 140, 0xFFFFCC77, true);
+        if (FAVORITES.contains(selected.key())) g.text(font, Component.literal("★ Favorite"), x + 191, y + 151, 0xFFFFFF77, true);
     }
 
     private void drawInventory(GuiGraphicsExtractor g, int x, int y) {
@@ -299,22 +299,22 @@ public final class FormzScreen extends Screen {
         int x = left() + 32, y = top() + 42, w = 226, h = 148;
         g.fill(x - 1, y - 1, x + w + 1, y + h + 1, BORDER);
         g.fill(x, y, x + w, y + h, 0xFFE2E2E2);
-        g.text(font, Component.literal("Panduan FormZ"), x + 10, y + 10, TEXT, false);
-        String[] lines = {"1. Pilih pack untuk membuka kontennya.", "2. Gunakan tab dan pencarian untuk menyaring.",
-                "3. Pilih item, lalu Ambil 1 atau Ambil 64.", "4. Klik ☆ untuk menyimpan favorit.",
-                "Roda mouse menggulir satu baris."};
+        g.text(font, Component.literal("FormZ Guide"), x + 10, y + 10, TEXT, false);
+        String[] lines = {"1. Choose a pack to browse its content.", "2. Use tabs and search to filter.",
+                "3. Select an item, then Take 1 or Take 64.", "4. Click ☆ to toggle favorites.",
+                "Mouse wheel scrolls one row."};
         for (int i = 0; i < lines.length; i++) g.text(font, Component.literal(lines[i]), x + 10, y + 32 + i * 13, TEXT, false);
-        buttonShell(g, x + w - 70, y + h - 25, 60, 18, "Tutup");
+        buttonShell(g, x + w - 70, y + h - 25, 60, 18, "Close");
     }
 
     private void toggleFavorite() {
-        if (selected == null) { setStatus("Pilih konten dulu"); return; }
+        if (selected == null) { setStatus("Select an item first."); return; }
         if (!FAVORITES.add(selected.key())) FAVORITES.remove(selected.key());
     }
     private void take(int count) {
-        if (selected == null) { setStatus("Pilih konten dulu"); return; }
-        if (!selected.placeable()) { setStatus("Konten ini belum bisa diambil"); return; }
-        if (minecraft.player == null) { setStatus("Buka dunia terlebih dahulu"); return; }
+        if (selected == null) { setStatus("Select an item first."); return; }
+        if (!selected.placeable()) { setStatus("This content is preview-only."); return; }
+        if (minecraft.player == null) { setStatus("Open a world first."); return; }
         ItemStack stack = new ItemStack(selected.item());
         stack.setCount(count);
         if (minecraft.hasSingleplayerServer()) {
@@ -334,11 +334,11 @@ public final class FormzScreen extends Screen {
                     player.containerMenu.broadcastChanges();
                 }
                 boolean result = added;
-                minecraft.execute(() -> setStatus(result ? "Item ditambahkan" : "Inventaris penuh"));
+                minecraft.execute(() -> setStatus(result ? "Added to inventory." : "Inventory is full."));
             });
             return;
         }
-        if (!minecraft.player.hasInfiniteMaterials()) { setStatus("Mengambil item membutuhkan mode Creative"); return; }
+        if (!minecraft.player.hasInfiniteMaterials()) { setStatus("Taking items requires Creative mode."); return; }
         ItemStack remaining = stack.copy();
         Inventory inventory = minecraft.player.getInventory();
         for (int i = 0; i < 36 && !remaining.isEmpty(); i++) {
@@ -354,7 +354,7 @@ public final class FormzScreen extends Screen {
             ItemStack part = remaining.copyWithCount(moved); inventory.setItem(i, part); remaining.shrink(moved);
             minecraft.gameMode.handleCreativeModeItemAdd(part, i < 9 ? 36 + i : i);
         }
-        setStatus(remaining.isEmpty() ? "Item ditambahkan" : "Sebagian inventaris penuh");
+        setStatus(remaining.isEmpty() ? "Added to inventory." : "Inventory is partly full.");
     }
 
     private void setStatus(String text) { status = Component.literal(text); statusUntil = System.currentTimeMillis() + 3500; }
@@ -471,7 +471,7 @@ public final class FormzScreen extends Screen {
             move(inventory, from, slot);
             for (int changed : new int[]{from, slot}) minecraft.gameMode.handleCreativeModeItemAdd(
                     inventory.getItem(changed), changed < 9 ? 36 + changed : changed);
-        } else setStatus("Memindahkan item di multiplayer membutuhkan mode Creative");
+        } else setStatus("Moving items in multiplayer requires Creative mode.");
     }
     private static void move(Inventory inventory, int from, int to) {
         ItemStack source = inventory.getItem(from).copy(), target = inventory.getItem(to).copy();
