@@ -10,6 +10,8 @@ import dev.formz.core.model.Mesh;
 import dev.formz.core.model.ModelLoader;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.content.HitboxConfig;
+import dev.formz.core.content.ModelCollisionFit;
+import dev.formz.core.content.HeightMode;
 import dev.formz.core.studio.ProjectHistory;
 import dev.formz.core.studio.ProjectStore;
 import dev.formz.core.studio.DraftStore;
@@ -370,7 +372,7 @@ final class StudioEditor extends Screen {
             button("Height: "+(value(f("height","text")).equals("HALF_BLOCK")?"Half block":"Full block"),x,y-panelScroll,w,()->{
                 String h=value(f("height","text"));change(f("height","text"),h.equals("HALF_BLOCK")?"FULL_BLOCK":"HALF_BLOCK");refresh();});y+=25;
             panelField(f("sound","text"),"Block sound",x,y,w);y+=47;
-            button("Detect collision",x,y-panelScroll,w,()->{detectCollision(true);refresh();},"Fit collision to the model. Width and depth may grow; height stays unchanged.");y+=24;
+            button("Detect collision",x,y-panelScroll,w,()->{detectCollision(true);refresh();},"Fit collision to model bounds.");y+=24;
             button("Edit collision & selection",x,y-panelScroll,w,()->openShapes(false));y+=24;
             button("Shape details",x,y-panelScroll,w,()->minecraft.gui.setScreen(new HitboxEditor()));y+=34;
             boolean enabled=seatsEnabled();
@@ -1243,23 +1245,20 @@ final class StudioEditor extends Screen {
         if(!replace && (next.has("collision") || next.has("hitboxes"))) return;
         updatePreview();
         if(mesh==null) {message="Import a model before detecting collision.";return;}
-        double[] source=mesh.bounds(),b=new double[6];
-        var size=dimensions();
-        double[] shiftedMin=new double[3];
-        double[] limits={size.width(),size.height()*(value(f("height","text")).equals("HALF_BLOCK")?.5:1),size.depth()};
-        for(int axis:new int[]{0,2}) {
-            double shift=source[axis]<-1e-7?-source[axis]:0;
-            shiftedMin[axis]=source[axis]+shift;
-        }
-        for(int i=0;i<3;i++) {
-            double shift=i==1&&source[i]<-1e-7?-source[i]:i!=1?shiftedMin[i]-source[i]:0;
-            b[i]=Math.max(0,Math.min(limits[i],source[i]+shift));
-            b[i+3]=Math.max(0,Math.min(limits[i],source[i+3]+shift));
-            if(b[i]>=b[i+3]) {message="Model bounds do not overlap the current structure size.";return;}
-        }
-        JsonArray boxes=new JsonArray(); boxes.add(vector(b));
-        next.add("collision",boxes); replaceHistory(next); armed=false;
-        message="Collision fitted inside the existing structure size.";
+        try {
+            var fitted=ModelCollisionFit.fit(mesh.bounds(),dimensions(),
+                    value(f("height","text")).equals("HALF_BLOCK")?HeightMode.HALF_BLOCK:HeightMode.FULL_BLOCK);
+            if(fitted.size().width()!=dimensions().width() || fitted.size().depth()!=dimensions().depth()) {
+                JsonObject d=container(next,"dimensions.width",true);
+                d.addProperty("width",fitted.size().width());d.addProperty("depth",fitted.size().depth());
+            }
+            var box=fitted.collision();
+            JsonArray boxes=new JsonArray();
+            boxes.add(vector(box.minX(),box.minY(),box.minZ(),box.maxX(),box.maxY(),box.maxZ()));
+            next.add("collision",boxes);
+        } catch(FormzException e) {message=e.getMessage();return;}
+        replaceHistory(next); armed=false;
+        message="Collision fitted to model bounds.";
     }
     private void save() {
         if (!invalid.isEmpty()) { message = invalid.values().iterator().next(); return; }
@@ -1649,14 +1648,17 @@ final class StudioEditor extends Screen {
                 var d=dimensions();
                 if(customSize) {
                     String[] values={"Width  "+d.width(),"Height  "+d.height(),"Depth  "+d.depth()};
-                    for(int i=0;i<3;i++) g.text(font,values[i],split()+4+Math.min(28,(width-split()-8)/4)+4,
-                            78+69+i*23+6-panelScroll,0xFFE8F0EA,false);
+                    for(int i=0;i<3;i++) {
+                        int labelY=78+69+i*23+6-panelScroll;
+                        if(panelVisible(labelY,12))g.text(font,values[i],split()+4+Math.min(28,(width-split()-8)/4)+4,
+                                labelY,0xFFE8F0EA,false);
+                    }
                 } else g.text(font,d.width()+" × "+d.height()+" × "+d.depth()+" blocks",left,153-panelScroll,0xFFB9C8C1,false);
             }
         } else if(mode==Mode.EXPERT) {
             g.text(font,"Expert · identifiers",left,61,0xFFE8F0EA,false);
-            g.text(font,"Namespace",left,78-panelScroll,0xFFB9C8C1,false);
-            g.text(font,"ID",left,109-panelScroll,0xFFB9C8C1,false);
+            if(panelVisible(78-panelScroll,12))g.text(font,"Namespace",left,78-panelScroll,0xFFB9C8C1,false);
+            if(panelVisible(109-panelScroll,12))g.text(font,"ID",left,109-panelScroll,0xFFB9C8C1,false);
         } else {
             g.text(font,"Advanced settings",left,61,0xFFE8F0EA,false);
             if(kind!=ProjectStore.Kind.ITEM) {
