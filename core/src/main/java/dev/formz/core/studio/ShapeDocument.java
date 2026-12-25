@@ -121,8 +121,9 @@ public final class ShapeDocument {
         if(Math.abs(t[6])>360||t[3]<=0||t[4]<=0||t[5]<=0)throw new FormzException("Size must be positive and rotation within 360 degrees.");
         Box box=new Box(t[0],t[1],t[2],t[0]+t[3],t[1]+t[4],t[2]+t[5]);
         Box bounds=new HitboxConfig("preview",HitboxConfig.Kind.COLLISION,box,t[6],0,0,0,true).bounds();
-        if(bounds.minX() < -1e-9||bounds.minY() < -1e-9||bounds.minZ() < -1e-9||bounds.maxX()>size.width()+1e-9||bounds.maxY()>maxHeight+1e-9||bounds.maxZ()>size.depth()+1e-9)
-            throw new FormzException("Collision must fit inside the declared structure dimensions.");
+        double side=StructureSize.OVERHANG+1e-9;
+        if(bounds.minX() < -side||bounds.minY() < -1e-9||bounds.minZ() < -side||bounds.maxX()>size.width()+side||bounds.maxY()>maxHeight+1e-9||bounds.maxZ()>size.depth()+side)
+            throw new FormzException("Collision may reach at most 1 block past the sides of the structure.");
         c.add("box",vector(t[0],t[1],t[2],t[0]+t[3],t[1]+t[4],t[2]+t[5]));c.addProperty("rotation",t[6]);
     }
     private static double collisionHeight(JsonObject root,StructureSize size) {

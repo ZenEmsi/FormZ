@@ -261,9 +261,15 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
             cellX = cell.x(); cellY = cell.y(); cellZ = cell.z();
         }
         int turn = turns(state.getValue(FACING));
+        // Outer cells also carry the parts that hang over the side of the footprint.
+        StructureSize size = size();
+        double side = StructureSize.OVERHANG;
+        double fromX = cellX == 0 ? -side : cellX, fromZ = cellZ == 0 ? -side : cellZ;
+        double toX = cellX + 1 + (cellX == size.width() - 1 ? side : 0);
+        double toZ = cellZ + 1 + (cellZ == size.depth() - 1 ? side : 0);
         for (Box box : structureCollision) {
-            double minX = Math.max(box.minX(), cellX), minY = Math.max(box.minY(), cellY), minZ = Math.max(box.minZ(), cellZ);
-            double maxX = Math.min(box.maxX(), cellX + 1), maxY = Math.min(box.maxY(), cellY + 1), maxZ = Math.min(box.maxZ(), cellZ + 1);
+            double minX = Math.max(box.minX(), fromX), minY = Math.max(box.minY(), cellY), minZ = Math.max(box.minZ(), fromZ);
+            double maxX = Math.min(box.maxX(), toX), maxY = Math.min(box.maxY(), cellY + 1), maxZ = Math.min(box.maxZ(), toZ);
             if (minX < maxX && minY < maxY && minZ < maxZ) {
                 Box local = new Box(minX - cellX, minY - cellY, minZ - cellZ,
                         maxX - cellX, maxY - cellY, maxZ - cellZ);

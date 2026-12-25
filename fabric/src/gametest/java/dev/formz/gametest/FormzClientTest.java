@@ -74,6 +74,12 @@ public class FormzClientTest implements FabricClientGameTest {
                 return block.defaultBlockState().getCollisionShape(c.level,BlockPos.ZERO,CollisionContext.empty()).toAabbs().size();
             });
             require(runtimeBoxes==9,"Runtime did not preserve 9 enabled independent collision shapes: "+runtimeBoxes);
+            double[] runtimeBounds=context.computeOnClient(c->{
+                var entry=FormzContent.entries().stream().filter(e->e.packId().equals("live_pack")&&e.id().equals("z_collision_test")).findFirst().orElseThrow();
+                var block=((BlockItem)entry.item()).getBlock();var shape=block.defaultBlockState().getCollisionShape(c.level,BlockPos.ZERO,CollisionContext.empty());
+                return new double[]{shape.bounds().minX,shape.bounds().maxX};
+            });
+            require(runtimeBounds[0]<0&&runtimeBounds[1]>1,"Runtime collision did not follow both one-block side overhangs");
             context.runOnClient(client -> ((FormzScreen) client.gui.screen()).selectTab("live_pack"));
             context.waitTicks(5);
             context.takeScreenshot("2_menu_after_reload");
@@ -535,7 +541,7 @@ public class FormzClientTest implements FabricClientGameTest {
                     + "\"model\":\"models/sofa.json\",\"texture\":\"textures/gold.png\"}");
             StringBuilder block=new StringBuilder("{\"id\":\"z_collision_test\",\"name\":\"Collision Test\",\"model\":\"models/sofa.json\",\"texture\":\"textures/gold.png\",\"collisions\":[");
             for(int i=0;i<10;i++) {
-                if(i>0)block.append(',');double x=.04+(i%5)*.19,z=.05+(i/5)*.48;
+                if(i>0)block.append(',');double x=i==0?-.25:i==4?.93:.04+(i%5)*.19,z=.05+(i/5)*.48;
                 block.append("{\"id\":\"shape_").append(i).append("\",\"box\":[")
                         .append(x).append(",0.1,").append(z).append(',').append(x+.12).append(",0.3,").append(z+.12)
                         .append("],\"enabled\":").append(i!=3).append('}');

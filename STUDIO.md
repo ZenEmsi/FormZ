@@ -148,7 +148,9 @@ workspace from the Basic appearance step or Advanced properties. Add, remove,
 duplicate, rename, enable or disable independent collision definitions. The
 list scrolls with the mouse wheel; select a row to edit position and size, or
 use Move, Size and Rotate in the preview. Coordinates are relative to the
-whole declared structure, up to 6 × 6 × 6. Enabled boxes are combined into one
+whole declared structure, up to 6 × 6 × 6. A box may reach up to 1 block past
+its sides, so it can follow a model that does. **Detect collision** fits one box
+to the model where it is drawn and leaves the dimensions unchanged. Enabled boxes are combined into one
 runtime block collision shape; they do not add blocks or visual models.
 Older `collision` arrays and collision entries in `hitboxes` are migrated
 when the manager opens. The preview draws up to 64 cells of a large structure.

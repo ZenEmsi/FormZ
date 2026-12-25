@@ -1251,13 +1251,10 @@ final class StudioEditor extends Screen {
         if(!replace && hasCollisionData(next)) return;
         updatePreview();
         if(mesh==null) {message="Import a model before detecting collision.";return;}
+        boolean clipped;
         try {
             var fitted=ModelCollisionFit.fit(mesh.bounds(),dimensions(),
                     value(f("height","text")).equals("HALF_BLOCK")?HeightMode.HALF_BLOCK:HeightMode.FULL_BLOCK);
-            if(fitted.size().width()!=dimensions().width() || fitted.size().depth()!=dimensions().depth()) {
-                JsonObject d=container(next,"dimensions.width",true);
-                d.addProperty("width",fitted.size().width());d.addProperty("depth",fitted.size().depth());
-            }
             var box=fitted.collision();
             JsonArray boxes=new JsonArray();
             boxes.add(vector(box.minX(),box.minY(),box.minZ(),box.maxX(),box.maxY(),box.maxZ()));
@@ -1270,9 +1267,10 @@ final class StudioEditor extends Screen {
                 next.add("hitboxes",keep);
             }
             next.add("collision",boxes);
+            clipped=fitted.clipped();
         } catch(FormzException e) {message=e.getMessage();return;}
         replaceHistory(next); armed=false;
-        message="Collision fitted to model bounds.";
+        message=clipped?"Collision trimmed: model too wide. Raise Width/Depth.":"Collision fitted to model bounds.";
     }
     private void save() {
         if (!invalid.isEmpty()) { message = invalid.values().iterator().next(); return; }

@@ -185,7 +185,7 @@ Supported definition fields include:
 | `model`, `texture` | All | Relative paths. At least one is required. |
 | `dimensions` | Blocks, furniture | `width`, `height`, `depth`; each is 1–6 and defaults to 1. |
 | `height` | Blocks, furniture | `FULL_BLOCK` or `HALF_BLOCK`. |
-| `collision` | Blocks, furniture | Array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes inside the declared dimensions; maximum 216 boxes. |
+| `collision` | Blocks, furniture | Array of `[minX,minY,minZ,maxX,maxY,maxZ]` boxes inside the declared dimensions (may reach 1 block past the sides); maximum 216 boxes. |
 | `collisions` | Blocks, furniture | Up to 216 named boxes in one content definition: `{ "id", "box", "enabled", "rotation" }`. Each `box` is `[minX,minY,minZ,maxX,maxY,maxZ]` in structure coordinates. Disabled boxes are saved but not registered at runtime. Takes precedence over legacy `collision`. |
 | `hitbox` | Blocks, furniture | Legacy single interaction/selection box. |
 | `hitboxes` | Blocks, furniture | Up to 32 named per-cell boxes with `id`, `type`, `box`, and optional `rotation`, `offset`, and `enabled`. Types: `COLLISION`, `INTERACTION`, `SELECTION`, `CUSTOM`. Rotated bounds must remain inside one cell. |

@@ -177,8 +177,7 @@ public final class DefinitionParser {
                 HitboxConfig rotated=new HitboxConfig(id,HitboxConfig.Kind.COLLISION,raw,
                         Json.number(c,"rotation",0,-360,360),0,0,0,true);
                 Box bounds=rotated.bounds();
-                boolean inside=bounds.minX()>=0&&bounds.minY()>=0&&bounds.minZ()>=0
-                        &&bounds.maxX()<=size.width()&&bounds.maxY()<=size.height()*height.height()&&bounds.maxZ()<=size.depth();
+                boolean inside=collisionInside(bounds,height,size);
                 if(!ordered||!inside)throw new FormzException("Collision "+id+" must fit inside the declared structure dimensions");
                 result.add(bounds);
             }
@@ -191,12 +190,17 @@ public final class DefinitionParser {
         for (JsonElement element : array) {
             double[] v = Json.vector(element, 6, "collision");
             boolean ordered = v[0] < v[3] && v[1] < v[4] && v[2] < v[5];
-            boolean inside = v[0] >= 0 && v[1] >= 0 && v[2] >= 0
-                    && v[3] <= size.width() && v[4] <= size.height() * height.height() && v[5] <= size.depth();
-            if (!ordered || !inside) throw new FormzException("A collision box must fit inside the content dimensions (maximum 6 x 6 x 6)");
+            boolean inside = collisionInside(new Box(v[0], v[1], v[2], v[3], v[4], v[5]), height, size);
+            if (!ordered || !inside) throw new FormzException("A collision box may reach at most 1 block past the sides of the content dimensions, and not above or below them");
             boxes.add(new Box(v[0], v[1], v[2], v[3], v[4], v[5]));
         }
         return boxes; // An empty list means the object can be walked through.
+    }
+
+    private static boolean collisionInside(Box b, HeightMode height, StructureSize size) {
+        double side = StructureSize.OVERHANG;
+        return b.minX() >= -side && b.minY() >= 0 && b.minZ() >= -side && b.maxX() <= size.width() + side
+                && b.maxY() <= size.height() * height.height() && b.maxZ() <= size.depth() + side;
     }
 
     private static Box hitbox(JsonObject o, HeightMode height) throws FormzException {

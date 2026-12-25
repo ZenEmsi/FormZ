@@ -6,6 +6,11 @@ import java.util.List;
 /** A rectangular structure anchored at its north-west bottom cell. */
 public record StructureSize(int width, int height, int depth) {
     public static final StructureSize SINGLE = new StructureSize(1,1,1);
+    /**
+     * How far, in blocks, collision may reach past the footprint sideways so it can follow a model
+     * that does. Minecraft only looks one block beyond a shape's own cell.
+     */
+    public static final double OVERHANG = 1;
     public record Cell(int x, int y, int z) {}
     public StructureSize {
         if (width<1 || width>6 || height<1 || height>6 || depth<1 || depth>6)
