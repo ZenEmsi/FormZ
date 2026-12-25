@@ -25,6 +25,13 @@ public final class FormzStructureEntity extends BlockEntity {
         this.anchor=anchor.immutable(); this.identity=identity; this.size=size; setChanged();
     }
     BlockPos anchor() { return anchor; }
+    StructureSize.Cell localCell(BlockPos pos) {
+        int dx = pos.getX() - anchor.getX(), dz = pos.getZ() - anchor.getZ();
+        int turn = turns();
+        int x = switch (turn) { case 1 -> dz; case 2 -> -dx; case 3 -> -dz; default -> dx; };
+        int z = switch (turn) { case 1 -> -dx; case 2 -> -dz; case 3 -> dx; default -> dz; };
+        return new StructureSize.Cell(x, pos.getY() - anchor.getY(), z);
+    }
     boolean validAnchor(Level level) {
         return anchor!=null && level.hasChunkAt(anchor) && matches(level.getBlockEntity(anchor));
     }

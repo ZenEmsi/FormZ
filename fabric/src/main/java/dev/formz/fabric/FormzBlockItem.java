@@ -1,6 +1,8 @@
 package dev.formz.fabric;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -19,7 +21,10 @@ final class FormzBlockItem extends BlockItem {
         };
     }
     @Override protected boolean canPlace(BlockPlaceContext context, BlockState state) {
-        if(!super.canPlace(context,state)) return false;
+        if(!super.canPlace(context,state)) {
+            obstruction(context, context.getClickedPos(), "Tidak cukup ruang untuk menempatkan konten ini.");
+            return false;
+        }
         var size=block.size();
         if(!size.multi()) return true;
         var level=context.getLevel(); var origin=context.getClickedPos(); var player=context.getPlayer();
@@ -28,11 +33,21 @@ final class FormzBlockItem extends BlockItem {
         for(var cell:size.cells(turns(state))) {
             BlockPos pos=origin.offset(cell.x(),cell.y(),cell.z());
             if(pos.equals(origin)) continue;
-            if(!level.isInWorldBounds(pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)
-                    || !level.getBlockState(pos).isAir() || !level.isUnobstructed(part,pos,collision)) return false;
-            if(player!=null && !player.mayUseItemAt(pos,context.getClickedFace(),context.getItemInHand())) return false;
+            if(!level.isInWorldBounds(pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) {
+                obstruction(context, pos, "Sebagian konten berada di luar area yang bisa dibangun."); return false;
+            }
+            if(!level.getBlockState(pos).isAir() || !level.isUnobstructed(part,pos,collision)) {
+                obstruction(context, pos, "Terhalang di posisi " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + "."); return false;
+            }
+            if(player!=null && !player.mayUseItemAt(pos,context.getClickedFace(),context.getItemInHand())) {
+                obstruction(context, pos, "Kamu tidak punya izin untuk menempatkan konten di posisi ini."); return false;
+            }
         }
         return true;
+    }
+    private static void obstruction(BlockPlaceContext context, BlockPos pos, String message) {
+        var player = context.getPlayer();
+        if (player instanceof ServerPlayer serverPlayer) serverPlayer.sendOverlayMessage(Component.literal(message));
     }
     @Override protected boolean placeBlock(BlockPlaceContext context, BlockState state) {
         if(!super.placeBlock(context,state)) return false;

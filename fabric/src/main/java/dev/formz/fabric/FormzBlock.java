@@ -55,6 +55,7 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
     private volatile Shapes4 shapes;
     private volatile ContentDefinition content;
     private volatile String key;
+    private volatile List<Box> structureCollision = List.of();
 
     public FormzBlock(Properties properties) {
         super(properties);
@@ -70,10 +71,17 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
         Map<Direction, VoxelShape> outline = new EnumMap<>(Direction.class);
         Map<Direction, VoxelShape> collision = new EnumMap<>(Direction.class);
         Map<Direction, VoxelShape> interaction = new EnumMap<>(Direction.class);
+        boolean global = collisionBoxes.stream().anyMatch(b ->
+                b.minX() < 0 || b.minY() < 0 || b.minZ() < 0 || b.maxX() > 1 || b.maxY() > 1 || b.maxZ() > 1);
+        structureCollision = global && boxes.stream().noneMatch(b -> b.kind() == HitboxConfig.Kind.COLLISION)
+                ? List.copyOf(collisionBoxes) : List.of();
         for (int turn = 0; turn < TURNS.length; turn++) {
             outline.put(TURNS[turn], configured(boxes,HitboxConfig.Kind.SELECTION,turn,shape(hitbox.rotate(turn))));
             VoxelShape solid = Shapes.empty();
-            for (Box box : collisionBoxes) solid = Shapes.or(solid, shape(box.rotate(turn)));
+            if (!global || structureCollision.isEmpty()) for (Box box : collisionBoxes)
+                if (box.minX() >= 0 && box.minY() >= 0 && box.minZ() >= 0
+                        && box.maxX() <= 1 && box.maxY() <= 1 && box.maxZ() <= 1)
+                    solid = Shapes.or(solid, shape(box.rotate(turn)));
             collision.put(TURNS[turn], configured(boxes,HitboxConfig.Kind.COLLISION,turn,solid));
             interaction.put(TURNS[turn],configured(boxes,HitboxConfig.Kind.INTERACTION,turn,Shapes.empty()));
         }
@@ -233,12 +241,34 @@ public final class FormzBlock extends HorizontalDirectionalBlock implements Enti
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return shapes.outline().get(state.getValue(FACING));
+        return Shapes.or(shapes.outline().get(state.getValue(FACING)), collisionAt(state, level, pos));
     }
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return shapes.collision().get(state.getValue(FACING));
+        return collisionAt(state, level, pos);
+    }
+
+    private VoxelShape collisionAt(BlockState state, BlockGetter level, BlockPos pos) {
+        VoxelShape result = shapes.collision().get(state.getValue(FACING));
+        if (structureCollision.isEmpty()) return result;
+        int cellX = 0, cellY = 0, cellZ = 0;
+        if (state.getValue(STRUCTURE) == 2 && level.getBlockEntity(pos) instanceof FormzStructureEntity part
+                && part.anchor() != null) {
+            var cell = part.localCell(pos);
+            cellX = cell.x(); cellY = cell.y(); cellZ = cell.z();
+        }
+        int turn = turns(state.getValue(FACING));
+        for (Box box : structureCollision) {
+            double minX = Math.max(box.minX(), cellX), minY = Math.max(box.minY(), cellY), minZ = Math.max(box.minZ(), cellZ);
+            double maxX = Math.min(box.maxX(), cellX + 1), maxY = Math.min(box.maxY(), cellY + 1), maxZ = Math.min(box.maxZ(), cellZ + 1);
+            if (minX < maxX && minY < maxY && minZ < maxZ) {
+                Box local = new Box(minX - cellX, minY - cellY, minZ - cellZ,
+                        maxX - cellX, maxY - cellY, maxZ - cellZ);
+                result = Shapes.or(result, shape(local.rotate(turn)));
+            }
+        }
+        return result;
     }
     @Override protected VoxelShape getInteractionShape(BlockState state, BlockGetter level, BlockPos pos) {
         return shapes.interaction().get(state.getValue(FACING));

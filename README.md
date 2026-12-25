@@ -72,7 +72,7 @@ IDs use `a-z 0-9 _`. Content is addressed as `pack_id:content_id`.
 | `id`, `name` | all | required |
 | `model`, `texture` | all | pack-relative paths; items need at least one |
 | `height` | furniture, blocks | `FULL_BLOCK` (default) or `HALF_BLOCK` |
-| `collision`, `hitbox` | furniture, blocks | `[minX,minY,minZ,maxX,maxY,maxZ]` in blocks; collision is a list |
+| `collision`, `hitbox` | furniture, blocks | Collision boxes may span the configured structure dimensions (up to 6×6×6). Legacy 1×1 collision boxes still repeat per cell. Hitting any collision box can target its part, and breaking any part removes the linked structure. |
 | `sitting` | furniture | `enabled`, `position` or `positions`, `rotation`, `max_occupants` |
 | `body_lock` | furniture | `horizontal_limit`, `left_limit`, `right_limit`, `vertical_limit`, `allow_back_look`, ... |
 | `hardness`, `resistance` | blocks | |

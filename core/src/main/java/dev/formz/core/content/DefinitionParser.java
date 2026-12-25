@@ -35,7 +35,7 @@ public final class DefinitionParser {
         SittingConfig sitting = sitting(Json.object(o, "sitting"),size);
         return new ContentDefinition.Furniture(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), Json.string(o, "model", null), Json.string(o, "texture", null),
-                height, collision(o, height), hitbox(o, height), sitting, bodyLock(o, sitting.enabled()),
+                height, collision(o, height, size), hitbox(o, height), sitting, bodyLock(o, sitting.enabled()),
                 sound(o, "wood"), actions(o, "on_use"), size, hitboxes(o));
     }
 
@@ -46,7 +46,7 @@ public final class DefinitionParser {
         SittingConfig sitting = sitting(Json.object(o, "sitting"),size);
         return new ContentDefinition.Block(requireId(Json.string(o, "id")), Json.string(o, "name"),
                 Json.string(o, "description", ""), Json.string(o, "model", null), Json.string(o, "texture", null),
-                height, collision(o, height), hitbox(o, height),
+                height, collision(o, height, size), hitbox(o, height),
                 Json.number(o, "hardness", 1.5, -1, 1000), Json.number(o, "resistance", 6, 0, 3_600_000),
                 sound(o, "stone"), actions(o, "on_use"), sitting, bodyLock(o, sitting.enabled()), size, hitboxes(o));
     }
@@ -160,12 +160,19 @@ public final class DefinitionParser {
         throw new FormzException("\"height\" must be FULL_BLOCK or HALF_BLOCK, not " + value);
     }
 
-    private static List<Box> collision(JsonObject o, HeightMode height) throws FormzException {
-        if (!o.has("collision")) return List.of(Box.footprint(height));
+    private static List<Box> collision(JsonObject o, HeightMode height, StructureSize size) throws FormzException {
+        if (!o.has("collision")) return List.of(new Box(0, 0, 0, size.width(), size.height() * height.height(), size.depth()));
         JsonArray array = Json.array(o, "collision");
-        if (array.size() > 32) throw new FormzException("At most 32 collision boxes are allowed");
+        if (array.size() > 216) throw new FormzException("At most 216 collision boxes are allowed");
         List<Box> boxes = new ArrayList<>();
-        for (JsonElement element : array) boxes.add(box(element, height, "collision"));
+        for (JsonElement element : array) {
+            double[] v = Json.vector(element, 6, "collision");
+            boolean ordered = v[0] < v[3] && v[1] < v[4] && v[2] < v[5];
+            boolean inside = v[0] >= 0 && v[1] >= 0 && v[2] >= 0
+                    && v[3] <= size.width() && v[4] <= size.height() * height.height() && v[5] <= size.depth();
+            if (!ordered || !inside) throw new FormzException("A collision box must fit inside the content dimensions (maximum 6 x 6 x 6)");
+            boxes.add(new Box(v[0], v[1], v[2], v[3], v[4], v[5]));
+        }
         return boxes; // An empty list means the object can be walked through.
     }
 

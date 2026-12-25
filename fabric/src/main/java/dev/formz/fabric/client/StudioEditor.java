@@ -98,7 +98,7 @@ final class StudioEditor extends Screen {
                 if(lockedNamespace!=null && !lockedNamespace.equals(recoveredNamespace))
                     throw new FormzException("Draft belongs to another pack");
                 namespace=recoveredNamespace;
-                history.replace(Json.object(recovery,"definition"));
+                replaceHistory(Json.object(recovery,"definition"));
                 message="Recovery draft opened";
             } catch(FormzException e) { message=e.getMessage(); }
         }
@@ -190,10 +190,11 @@ final class StudioEditor extends Screen {
     private void change(Field field, String text) {
         message="";
         if (field.key.equals("@namespace")) {
-            if(lockedNamespace==null) {namespace = text; previewKey = "";}
+            if(lockedNamespace==null && !namespace.equals(text)) {namespace = text; previewKey = ""; armed=false;}
             return;
         }
         JsonObject next = history.current();
+        JsonObject before = next.deepCopy();
         JsonObject obj = container(next, field.key, true);
         String key = leaf(field.key);
         try {
@@ -213,9 +214,18 @@ final class StudioEditor extends Screen {
                 lastName=text;
             }
             invalid.remove(field.key);
-            history.replace(next);
+            replaceHistory(next);
+            if (!before.equals(next)) armed=false;
             if (field.key.equals("model") || field.key.equals("texture")) {previewKey = "";clearSelection();}
         } catch (Exception e) { invalid.put(field.key, "Invalid " + field.key); }
+    }
+    private void replaceHistory(JsonObject next) {
+        if (!history.current().equals(next)) armed=false;
+        history.replace(next);
+    }
+    private void updateGesture(JsonObject next) {
+        if (!history.current().equals(next)) armed=false;
+        history.updateGesture(next);
     }
     private String lastName="";
     private static String slug(String s) {
@@ -260,7 +270,7 @@ final class StudioEditor extends Screen {
                     button(field.key + (on ? " ON" : " OFF"), x, y + 9, right, () -> {
                         JsonObject next = history.current();
                         container(next, field.key, true).addProperty(leaf(field.key), !on);
-                        history.replace(next); refresh();
+                        replaceHistory(next); refresh();
                     });
                 } else if(field.type.equals("number") && range(field.key)!=null) {
                     numeric(field,x,y+9,right,range(field.key));
@@ -293,7 +303,7 @@ final class StudioEditor extends Screen {
             json.setMaxLength(32767); json.setValue(raw); json.setResponder(v -> raw = v);
             addRenderableWidget(json);
             button("Apply JSON", x, 108, right, () -> {
-                try { history.replace(Json.parseObject(raw, "Project")); invalid.clear(); previewKey = ""; message = "JSON applied"; refresh(); }
+                try { replaceHistory(Json.parseObject(raw, "Project")); invalid.clear(); previewKey = ""; message = "JSON applied"; refresh(); }
                 catch (FormzException e) { message = e.getMessage(); }
             });
         }
@@ -315,8 +325,9 @@ final class StudioEditor extends Screen {
             });
             EditBox sound=new EditBox(font,x,116,w,20,Component.literal("Block sound"));
             sound.setValue(value(f("sound","text")));sound.setResponder(v->change(f("sound","text"),v));addRenderableWidget(sound);
-            button("Edit collision & selection",x,141,w,()->openShapes(false),"Move and resize shapes in the 3D viewport.");
-            button("Shape details",x,164,w,()->minecraft.gui.setScreen(new HitboxEditor()));
+            button("Detect collision",x,132,w,()->{ detectCollision(true); refresh(); },"Estimate collision boxes from the imported model.");
+            button("Edit collision & selection",x,155,w,()->openShapes(false),"Move and resize shapes in the 3D viewport.");
+            button("Shape details",x,178,w,()->minecraft.gui.setScreen(new HitboxEditor()));
         } else if(page==3) {
             button("Edit seats in 3D",x,82,w,()->openShapes(true));
             button("Seat details",x,105,w,this::openSeats);
@@ -336,7 +347,7 @@ final class StudioEditor extends Screen {
                         new String[]{"Width","Height","Depth"}[axis],value,1,6,1,1,n->{
                     var current=dimensions();int[] v={current.width(),current.height(),current.depth()};v[a]=(int)n;
                     JsonObject next=history.current(),dim=container(next,"dimensions.width",true);
-                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);history.replace(next);
+                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);replaceHistory(next);
                 });
             }
             button("Edit shapes in 3D",x,153,w,()->openShapes(false));
@@ -353,7 +364,7 @@ final class StudioEditor extends Screen {
         }
         try {
             minecraft.gui.setScreen(new ShapeWorkspace(this,history.current(),seats,mesh==null?fallbackMesh:mesh,image,bounds,d,next->{
-                history.replace(next);previewKey="";invalid.clear();clearSelection();tool=Tool.ORBIT;
+                replaceHistory(next);previewKey="";invalid.clear();clearSelection();tool=Tool.ORBIT;
                 message=seats?"Seats updated.":"Shapes updated.";refresh();
             }));
         } catch(RuntimeException e) {message="Check shape settings before opening the editor.";}
@@ -489,7 +500,7 @@ final class StudioEditor extends Screen {
                 if(key.equals("position")) {
                     double[] pos=Json.vector(seat.get("position"),3,"position");pos[axis]=value;seat.add(key,vector(pos));
                 } else seat.addProperty(key,value);
-                history.replace(next);
+                replaceHistory(next);
             } catch(Exception e){message="Cannot edit this seat.";}
         }
         private void boxValue(int field,double value) {
@@ -514,7 +525,7 @@ final class StudioEditor extends Screen {
                         || bounds.maxX()>1+1e-8 || bounds.maxY()>1+1e-8 || bounds.maxZ()>1+1e-8) {
                     message="Rotated bounds must fit inside the block.";return;
                 }
-                message="";history.replace(next);
+                message="";replaceHistory(next);
             } catch(Exception e){message="Cannot edit this hitbox.";}
         }
         @Override protected void init() {
@@ -607,7 +618,7 @@ final class StudioEditor extends Screen {
             if(bounds.minX()< -1e-8 || bounds.minZ()< -1e-8 || bounds.maxX()>1+1e-8 || bounds.maxZ()>1+1e-8) {
                 message="Rotation would move the box outside its block.";return;
             }
-            b.addProperty("rotation",angle);history.replace(next);
+            b.addProperty("rotation",angle);replaceHistory(next);
         } catch(Exception e) {message="Select a valid box first.";}
     }
     private void startBoxes() {
@@ -616,7 +627,7 @@ final class StudioEditor extends Screen {
         JsonArray boxes=next.getAsJsonArray("hitboxes");
         if(boxes.isEmpty()) {
             JsonObject b=new JsonObject(); b.addProperty("id","box_0"); b.addProperty("type","COLLISION");
-            b.add("box",vector(0,0,0,1,1,1)); boxes.add(b); history.replace(next);
+            b.add("box",vector(0,0,0,1,1,1)); boxes.add(b); replaceHistory(next);
         }
         selectedBox=0; tool=Tool.BOXES;
         message="Drag the center to move or the corner to resize. Shift-drag changes height.";
@@ -625,7 +636,7 @@ final class StudioEditor extends Screen {
     private void setSize(int w,int h,int d) {
         JsonObject next=history.current(), dimensions=container(next,"dimensions.width",true);
         dimensions.addProperty("width",w); dimensions.addProperty("height",h); dimensions.addProperty("depth",d);
-        history.replace(next); refresh();
+        replaceHistory(next); refresh();
     }
     private JsonArray points(JsonObject root) {
         JsonObject sit=container(root,"sitting.enabled",true);
@@ -650,7 +661,7 @@ final class StudioEditor extends Screen {
         JsonObject next=history.current();
         container(next,"sitting.enabled",true).addProperty("enabled",enabled);
         if(enabled && points(next).isEmpty()) addSeat(next,dimensions().width()/2.0,.5,dimensions().depth()/2.0);
-        history.replace(next); tool=enabled?Tool.SEATS:Tool.ORBIT; refresh();
+        replaceHistory(next); tool=enabled?Tool.SEATS:Tool.ORBIT; refresh();
     }
     private static JsonArray vector(double... values) {
         JsonArray a=new JsonArray(); for(double v:values) a.add(v); return a;
@@ -683,7 +694,7 @@ final class StudioEditor extends Screen {
                 p.add("position",vector(pos));
             } catch(FormzException e) {message=e.getMessage();}
         } else for(int i=0;i<a.size();i++) a.get(i).getAsJsonObject().addProperty("default",i==selectedSeat);
-        history.replace(next); refresh();
+        replaceHistory(next); refresh();
     }
     private void applyInWorld(boolean test) {
         if(minecraft.level==null || !minecraft.hasSingleplayerServer()) {
@@ -736,7 +747,7 @@ final class StudioEditor extends Screen {
             boolean on=value(f).equals("true");
             button((on?"On":"Off"),x,y+10,w,()->{
                 JsonObject next=history.current(); container(next,f.key,true).addProperty(leaf(f.key),!on);
-                history.replace(next); refresh();
+                replaceHistory(next); refresh();
             });
         } else {
             EditBox b=new EditBox(font,x,y+10,w,20,Component.literal(f.key));
@@ -769,7 +780,7 @@ final class StudioEditor extends Screen {
                         new String[]{"Width","Height","Depth"}[axis],value,1,6,1,1,n->{
                     var d=dimensions();int[] v={d.width(),d.height(),d.depth()};v[a]=(int)n;
                     JsonObject next=history.current(),dim=container(next,"dimensions.width",true);
-                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);history.replace(next);
+                    dim.addProperty("width",v[0]);dim.addProperty("height",v[1]);dim.addProperty("depth",v[2]);replaceHistory(next);
                 });
             }
         }
@@ -807,7 +818,7 @@ final class StudioEditor extends Screen {
                             if(!Double.isFinite(n) || n<0 || n>100) throw new IllegalArgumentException();
                             entry.addProperty(key,n);
                         } else entry.addProperty(key,v);
-                        invalid.remove("action"); history.replace(next);
+                        invalid.remove("action"); replaceHistory(next);
                     } catch(RuntimeException e) {invalid.put("action","Enter a healing amount from 0 to 100.");}
                 }); addRenderableWidget(b);
             }
@@ -867,7 +878,7 @@ final class StudioEditor extends Screen {
             else action.addProperty("amount",2);
             actions.add(action);
         }
-        next.add("on_use",actions);invalid.remove("action");history.replace(next);refresh();
+        next.add("on_use",actions);invalid.remove("action");replaceHistory(next);refresh();
     }
     private void resizeStructure(int axis,int delta) {
         var size=dimensions(); int[] v={size.width(),size.height(),size.depth()};
@@ -878,7 +889,7 @@ final class StudioEditor extends Screen {
         JsonArray a=points(next);
         if(a.isEmpty()) addSeat(next,dimensions().width()/2.0,.5,dimensions().depth()/2.0);
         else if(selectedSeat<0 || selectedSeat>=a.size()) selectedSeat=0;
-        history.replace(next); tool=Tool.SEATS;refresh();
+        replaceHistory(next); tool=Tool.SEATS;refresh();
     }
     private boolean seatsEnabled() {
         try {return Json.bool(Json.object(history.current(),"sitting"),"enabled",false);}
@@ -894,7 +905,7 @@ final class StudioEditor extends Screen {
             return o.getAsJsonArray("hitboxes");
         }
         private void edit(java.util.function.Consumer<JsonArray> action) {
-            JsonObject next=history.current(); action.accept(list(next)); history.replace(next);
+            JsonObject next=history.current(); action.accept(list(next)); replaceHistory(next);
         }
         private void btn(String label,int x,int y,int w,Runnable r) {
             addRenderableWidget(Button.builder(Component.literal(label),b->r.run()).bounds(x,y,w,20).build());
@@ -1009,7 +1020,7 @@ final class StudioEditor extends Screen {
                 points.add(p);
             }
             sitting.add("points",points);
-            history.replace(next);
+            replaceHistory(next);
         }
         minecraft.gui.setScreen(new SeatEditor());
     }
@@ -1024,7 +1035,7 @@ final class StudioEditor extends Screen {
             addRenderableWidget(Button.builder(Component.literal(label), b->action.run()).bounds(x,y,w,20).build());
         }
         private void mutate(java.util.function.Consumer<JsonArray> edit) {
-            JsonObject next=history.current(); edit.accept(points(next)); history.replace(next);
+            JsonObject next=history.current(); edit.accept(points(next)); replaceHistory(next);
         }
         @Override protected void init() {
             JsonArray list=points(history.current());
@@ -1091,7 +1102,7 @@ final class StudioEditor extends Screen {
                     else if(type.equals("number")) { double n=Double.parseDouble(v); if(!Double.isFinite(n)) throw new IllegalArgumentException(); dest.addProperty(key,n); }
                     else if(type.equals("json")) dest.add(key,Json.parseObject("{\"v\":"+v+"}",key).get("v"));
                     else dest.addProperty(key,v);
-                    history.replace(next); errors.remove(key);
+                    replaceHistory(next); errors.remove(key);
                 } catch(Exception e) { errors.put(key,"Invalid "+key); }
             }); addRenderableWidget(b);
         }
@@ -1156,15 +1167,37 @@ final class StudioEditor extends Screen {
     private void generateCollision() {
         JsonObject next=history.current();
         if(next.has("collision") || next.has("hitboxes")) return;
+        detectCollision(false);
+    }
+    private void detectCollision(boolean replace) {
+        JsonObject next=history.current();
+        if(!replace && (next.has("collision") || next.has("hitboxes"))) return;
         updatePreview();
         if(mesh==null) return;
         double[] b=mesh.bounds();
+        double heightFactor=value(f("height","text")).equals("HALF_BLOCK")?0.5:1.0;
+        int[] limit={6,6,6};
         for(int i=0;i<3;i++) {
-            b[i]=Math.max(0,b[i]); b[i+3]=Math.min(1,b[i+3]);
+            b[i]=Math.max(0,b[i]);
+            if(!next.has("dimensions")) {
+                double unit=i==1?heightFactor:1.0;
+                int inferred=Math.max(1,Math.min(6,(int)Math.ceil((b[i+3]-1e-7)/unit)));
+                b[i+3]=Math.min(6,b[i+3]);
+                limit[i]=inferred;
+            } else {
+                limit[i]=i==0?dimensions().width():i==1?dimensions().height():dimensions().depth();
+                if(i==1) limit[i]=(int)Math.ceil(limit[i]*heightFactor);
+                b[i+3]=Math.min(limit[i],b[i+3]);
+            }
             if(b[i]>=b[i+3]) return;
         }
+        if(!next.has("dimensions")) {
+            JsonObject d=container(next,"dimensions.width",true);
+            d.addProperty("width",limit[0]); d.addProperty("height",limit[1]); d.addProperty("depth",limit[2]);
+        }
         JsonArray boxes=new JsonArray(); boxes.add(vector(b));
-        next.add("collision",boxes); history.replace(next);
+        next.add("collision",boxes); replaceHistory(next); armed=false;
+        message="Collision otomatis dibuat dari batas model.";
     }
     private void save() {
         if (!invalid.isEmpty()) { message = invalid.values().iterator().next(); return; }
@@ -1249,7 +1282,7 @@ final class StudioEditor extends Screen {
         if(tool==Tool.ADD_SEAT && event.button()==InputConstants.MOUSE_BUTTON_LEFT) {
             var p=plane(x,y,.5); var size=dimensions(); JsonObject next=history.current();
             addSeat(next,clamp(snap(p.x()),0,size.width()),.5,clamp(snap(p.z()),0,size.depth()));
-            history.replace(next); tool=Tool.SEATS; refresh(); return true;
+            replaceHistory(next); tool=Tool.SEATS; refresh(); return true;
         }
         if(tool==Tool.SEATS && event.button()==InputConstants.MOUSE_BUTTON_LEFT) {
             selectedSeat=nearestSeat(x,y);
@@ -1326,7 +1359,7 @@ final class StudioEditor extends Screen {
                     }
                     box.add("box",vector(v));
                 }
-                history.updateGesture(next);
+                updateGesture(next);
             } catch(FormzException ignored) {}
             return true;
         }
