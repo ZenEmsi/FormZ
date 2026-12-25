@@ -26,19 +26,20 @@ final class PackSettingsScreen extends Screen {
             customId=true;
         } catch(FormzException e){message=e.getMessage();}
     }
-    private int x(){return Math.max(8,(width-340)/2);}
-    private int w(){return Math.min(340,width-16);}
+    private int x(){return Math.max(0,(width-320)/2);}
+    private int y(){return Math.max(0,(height-220)/2);}
+    private int w(){return 304;}
     private void btn(String s,int x,int y,int w,Runnable r) {
         addRenderableWidget(Button.builder(Component.literal(s),b->r.run()).bounds(x,y,w,20).build());
     }
     private EditBox field(String label,String value,int y,java.util.function.Consumer<String> change) {
-        EditBox box=new EditBox(font,x(),y,w(),20,Component.literal(label));
+        EditBox box=new EditBox(font,x()+8,y,w()-16,18,Component.literal(label));
         box.setHint(Component.literal(label));box.setMaxLength(256);box.setValue(value);box.setResponder(change);addRenderableWidget(box);return box;
     }
     private EditBox idBox;
     @Override protected void init() {
-        boolean compact=height<230;
-        int start=compact?22:30,gap=compact?24:34;
+        int bx=x(),by=y();
+        int start=by+30,gap=29;
         field("Pack name",name,start,s->{
             name=s;
             if(!customId) {
@@ -53,11 +54,11 @@ final class PackSettingsScreen extends Screen {
         field("Author",author,start+3*gap,s->author=s);
         field("Version",version,start+4*gap,s->version=s);
         int half=(w()-8)/3;
-        int actions=compact?start+5*gap:192;
-        btn(icon==null?"Choose Icon":"Icon Selected",x(),actions,half,()->
+        int actions=by+190;
+        btn(icon==null?"Choose Icon":"Icon Selected",bx+8,actions,half,()->
                 StudioFiles.open(this,"Choose Pack Icon",p->icon=p,".png"));
-        btn(existing==null?"Create & Open":"Save",x()+half+4,actions,half,this::save);
-        btn("Back",x()+2*(half+4),actions,half,this::onClose);
+        btn(existing==null?"Create & Open":"Save",bx+8+half+4,actions,half,this::save);
+        btn("Back",bx+8+2*(half+4),actions,half,this::onClose);
     }
     private void save() {
         try {
@@ -73,15 +74,13 @@ final class PackSettingsScreen extends Screen {
         } catch(FormzException e){message=e.getMessage();}
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta) {
-        g.fill(0,0,width,height,0xFF20242A);
-        g.text(font,getTitle(),x(),8,0xFFE8F0EA,false);
-        if(height>=230) {
-            String[] labels={"Pack name","Pack ID / namespace","Description (optional)","Author (optional)","Version"};
-            for(int i=0;i<labels.length;i++) g.text(font,labels[i],x(),19+34*i,0xFFB9C8C1,false);
-        }
-        g.text(font,font.plainSubstrByWidth(message,w()),x(),height-12,0xFFFFCC77,false);
+        int bx=x(),by=y();panel(g,bx,by,320,220);g.text(font,getTitle(),bx+8,by+8,0xFF3F3F3F,false);
+        String[] labels={"Pack name","Pack ID / namespace","Description (optional)","Author (optional)","Version"};
+        for(int i=0;i<labels.length;i++)g.text(font,labels[i],bx+8,by+20+i*29,0xFF555555,false);
+        if(!message.isBlank())g.text(font,font.plainSubstrByWidth(message,288),bx+8,by+215,0xFF704500,false);
         super.extractRenderState(g,mx,my,delta);
     }
     @Override public void onClose(){minecraft.gui.setScreen(parent);}
     @Override public boolean isPauseScreen(){return false;}
+    private static void panel(GuiGraphicsExtractor g,int x,int y,int w,int h){g.fill(x,y,x+w,y+h,0xFF000000);g.fill(x+1,y+1,x+w-1,y+h-1,0xFFC6C6C6);g.fill(x+1,y+1,x+w-2,y+3,0xFFFFFFFF);g.fill(x+1,y+1,x+3,y+h-2,0xFFFFFFFF);g.fill(x+2,y+h-3,x+w-1,y+h-1,0xFF555555);g.fill(x+w-3,y+2,x+w-1,y+h-1,0xFF555555);}
 }

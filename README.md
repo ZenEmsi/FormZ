@@ -1,10 +1,11 @@
 # FormZ 0.1.0: engine core
 
 **Early build.** The Fabric mod in `fabric/` loads the packs in `FormZ/pack/`: furniture, blocks and
-items. Needs Fabric API. Press **K** for the FormZ menu. Choose a pack, filter its contents, and use
-the mouse wheel or drag the scrollbar to browse. Press **F1** (or click `?`) for the menu tutorial.
-Open Studio or reload packs from the buttons below the pack cards. The Studio editor only asks to
-discard after an actual edit.
+items. Needs Fabric API. Press **K** for the English FormZ menu. Choose a pack, filter its contents,
+and use the mouse wheel or drag the scrollbar to browse. Click an entry to take one, Shift-click to
+take one stack, or right-click to toggle its favorite. Press **F1** (or click `?`) for the menu tutorial.
+Operators can open Studio or reload packs from the top-right controls. Studio has a pack gallery,
+pack summary, and shared content/asset browser. The Studio editor only asks to discard after an actual edit.
 
 - Right click a chair or sofa to sit; sneak to stand up. Body Lock keeps the body facing the seat and
   limits the camera.

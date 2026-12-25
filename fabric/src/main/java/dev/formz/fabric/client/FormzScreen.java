@@ -12,6 +12,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.permissions.Permissions;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
@@ -32,9 +33,11 @@ public final class FormzScreen extends Screen {
     private static final int TEXT = 0xFF404040, WHITE = 0xFFFFFFFF, HOVER = 0xFFA8C8A8;
     private static final Set<String> FAVORITES = new LinkedHashSet<>();
     private static final LinkedHashSet<String> RECENT = new LinkedHashSet<>();
+    private static boolean hasLastPack;
+    private static String lastPack = "";
 
     private enum Page { PACKS, CONTENT }
-    private enum Filter { ALL, BLOCKS_AND_FURNITURE, ITEMS, FAVORITES, RECENT }
+    private enum Filter { ALL, FURNITURE, BLOCKS, ITEMS, FAVORITES, RECENT }
     private Page page = Page.PACKS;
     private Filter filter = Filter.ALL;
     private String packId = "";
@@ -48,7 +51,10 @@ public final class FormzScreen extends Screen {
 
     private record PackCard(String id, String name, int count, FormzContent.Entry icon) {}
 
-    public FormzScreen() { super(Component.translatable("formz.menu.title")); }
+    public FormzScreen() {
+        super(Component.translatable("formz.menu.title"));
+        if (hasLastPack) { page = Page.CONTENT; packId = lastPack; }
+    }
     private int left() { return Math.max(0, (width - WINDOW_WIDTH) / 2); }
     private int top() { return Math.max(0, (height - WINDOW_HEIGHT) / 2); }
     private int gx() { return left() + GRID_X; }
@@ -65,6 +71,7 @@ public final class FormzScreen extends Screen {
     /** Opens a pack directly, for integrations and reload workflows. */
     public void selectTab(String selectedPack) {
         packId = selectedPack == null ? "" : selectedPack;
+        lastPack = packId; hasLastPack = true;
         page = Page.CONTENT; filter = Filter.ALL; query = ""; scroll = 0; selected = null; refresh();
     }
 
@@ -72,10 +79,6 @@ public final class FormzScreen extends Screen {
         clearWidgets();
         int x = left(), y = top();
         if (page == Page.PACKS) {
-            addRenderableWidget(Button.builder(Component.literal("FormZ Studio"), b -> minecraft.gui.setScreen(new StudioScreen()))
-                    .bounds(x + 8, y + 208, 135, 18).build());
-            addRenderableWidget(Button.builder(Component.translatable("formz.menu.reload"), b -> reload())
-                    .bounds(x + 147, y + 208, 135, 18).build());
             return;
         }
         addRenderableWidget(Button.builder(Component.literal("< Pack"), b -> backToPacks())
@@ -110,7 +113,8 @@ public final class FormzScreen extends Screen {
                 .filter(e -> packId.isEmpty() || e.packId().equals(packId))
                 .filter(e -> switch (filter) {
                     case ALL -> true;
-                    case BLOCKS_AND_FURNITURE -> e.kind() != FormzContent.Kind.ITEM;
+                    case FURNITURE -> e.kind() == FormzContent.Kind.FURNITURE;
+                    case BLOCKS -> e.kind() == FormzContent.Kind.BLOCK;
                     case ITEMS -> e.kind() == FormzContent.Kind.ITEM;
                     case FAVORITES -> FAVORITES.contains(e.key());
                     case RECENT -> RECENT.contains(e.key());
@@ -126,6 +130,7 @@ public final class FormzScreen extends Screen {
     }
     private void choosePack(PackCard card) {
         packId = card.id(); page = Page.CONTENT; filter = Filter.ALL;
+        lastPack = packId; hasLastPack = true;
         query = ""; scroll = 0; selected = null; refresh();
     }
     private void refresh() { clearWidgets(); init(); }
@@ -158,7 +163,11 @@ public final class FormzScreen extends Screen {
     private void drawPackPage(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
         g.text(font, Component.translatable("formz.menu.title"), x + 8, y + 8, TEXT, false);
         String subtitle = System.currentTimeMillis() < statusUntil ? status.getString() : "Choose a content pack";
-        g.text(font, Component.literal(ellipsis(subtitle, 274)), x + 8, y + 19, TEXT, false);
+        g.text(font, Component.literal(ellipsis(subtitle, isOperator() ? 164 : 274)), x + 8, y + 19, TEXT, false);
+        if (isOperator()) {
+            buttonShell(g, x + 178, y + 6, 42, 18, "Studio");
+            buttonShell(g, x + 222, y + 6, 40, 18, "Reload");
+        }
         buttonShell(g, x + 264, y + 6, 18, 18, "?");
         List<PackCard> cards = packs();
         int rows = (cards.size() + 1) / 2;
@@ -217,11 +226,11 @@ public final class FormzScreen extends Screen {
     }
 
     private void drawTabs(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
-        String[] labels = {"All", "Blocks+", "Items", "Favorites", "Recent", "Packs"};
+        String[] labels = {"All", "Furniture", "Blocks", "Items", "Favorites", "Recent"};
         for (int i = 0; i < 6; i++) {
             int tx = x + 8 + i * 46;
-            boolean active = i < 5 && filter.ordinal() == i;
-            slotBox(g, tx, y + 28, 44, 14, active ? 0xFF9DA6C9 : SLOT);
+            boolean active = filter.ordinal() == i;
+            slotBox(g, tx, y + 28, 46, 14, active ? 0xFF9DA6C9 : SLOT);
             g.text(font, Component.literal(labels[i]), tx + 3, y + 31, WHITE, true);
         }
     }
@@ -307,6 +316,15 @@ public final class FormzScreen extends Screen {
         buttonShell(g, x + w - 70, y + h - 25, 60, 18, "Close");
     }
 
+    private boolean isOperator() {
+        if (minecraft.player == null) return false;
+        if (minecraft.hasSingleplayerServer()) {
+            var serverPlayer = minecraft.getSingleplayerServer().getPlayerList().getPlayer(minecraft.player.getUUID());
+            return serverPlayer != null && serverPlayer.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+        }
+        return minecraft.player.connection.getCommands().getRoot().getChild("gamemode") != null;
+    }
+
     private void toggleFavorite() {
         if (selected == null) { setStatus("Select an item first."); return; }
         if (!FAVORITES.add(selected.key())) FAVORITES.remove(selected.key());
@@ -369,6 +387,8 @@ public final class FormzScreen extends Screen {
         }
         if (page == Page.PACKS) {
             if (inside(mx, my, x + 264, y + 6, 18, 18)) { tutorialOpen = true; return true; }
+            if (isOperator() && inside(mx, my, x + 178, y + 6, 42, 18)) { minecraft.gui.setScreen(new StudioScreen()); return true; }
+            if (isOperator() && inside(mx, my, x + 222, y + 6, 40, 18)) { reload(); return true; }
             List<PackCard> cards = packs();
             int row = (int) ((my - y - 28) / 44) + scroll;
             int col = (int) ((mx - x - 8) / 139);
@@ -382,19 +402,20 @@ public final class FormzScreen extends Screen {
         }
         if (inside(mx, my, x + 8, y + 28, 274, 14)) {
             int tab = (int) ((mx - x - 8) / 46);
-            if (tab == 5) { backToPacks(); return true; }
-            filter = Filter.values()[Math.max(0, Math.min(4, tab))]; scroll = 0; selected = null; return true;
+            filter = Filter.values()[Math.max(0, Math.min(5, tab))]; scroll = 0; selected = null; return true;
         }
         if (inside(mx, my, x + 172, y + 46, 6, 90)) { beginContentScrollbar((int) my); return true; }
         if (inside(mx, my, x + 8, y + 46, 162, 90)) {
             int col = (int) ((mx - x - 8) / CELL), row = (int) ((my - y - 46) / CELL);
             int index = scroll * 9 + row * 9 + col;
             List<FormzContent.Entry> entries = contentEntries();
-            if (index >= 0 && index < entries.size() && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            if (index >= 0 && index < entries.size()) {
                 selected = entries.get(index);
                 RECENT.remove(selected.key()); RECENT.add(selected.key());
                 while (RECENT.size() > 128) RECENT.remove(RECENT.iterator().next());
-                if (doubleClick) take(1);
+                if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) toggleFavorite();
+                else if (event.button() == InputConstants.MOUSE_BUTTON_LEFT)
+                    take(event.hasShiftDown() && selected.item() != null ? new ItemStack(selected.item()).getMaxStackSize() : 1);
             }
             return true;
         }

@@ -11,40 +11,39 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
 import java.util.*;
 
-/** Pack dashboard and existing-pack chooser. */
+/** Compact, centered pack gallery for FormZ Studio. */
 public final class StudioScreen extends Screen {
+    static final int W=320,H=230;
+    private static final int PANEL=0xFFC6C6C6,SLOT=0xFF8B8B8B,WHITE=0xFFFFFFFF,TEXT=0xFF3F3F3F;
     final PackWorkspaceStore packs=new PackWorkspaceStore(FormzContent.packDirectory());
-    private record Stats(int items,int blocks,int furniture,BufferedImage icon) {}
+    private record Stats(int items,int blocks,int furniture,BufferedImage icon,FormzContent.Entry preview) {}
+    private record Card(PackWorkspaceStore.Pack pack,String action) {}
     private final Map<String,Stats> stats=new HashMap<>();
     private List<PackWorkspaceStore.Pack> list=List.of(),visible=List.of();
     private String selected="",active="",query="",builtQuery="",message="";
-    private boolean recent,choosing,armed;
-    private int page;
+    private boolean recent,choosing,armed,more,dragging;
+    private int scroll,dragOffset;
     private EditBox search;
-    StudioScreen(boolean recent){super(Component.literal("FormZ Packs"));this.recent=recent;}
-    public StudioScreen(){this(true);}
-    private int x(){return Math.max(8,(width-620)/2);}
-    private int w(){return Math.min(620,width-16);}
-    private int left(){return (w()*55)/100;}
-    private int rightX(){return x()+left()+8;}
-    private int rightW(){return w()-left()-8;}
-    private int rows(){return Math.max(1,(height-190)/46);}
-    private void btn(String label,int x,int y,int w,Runnable action) {
-        addRenderableWidget(Button.builder(Component.literal(label),b->action.run()).bounds(x,y,w,20).build());
+    StudioScreen(boolean recent){super(Component.literal("FormZ Studio"));this.recent=recent;}
+    public StudioScreen(){this(false);}
+    private int x(){return Math.max(0,(width-W)/2);}
+    private int y(){return Math.max(0,(height-H)/2);}
+    private void btn(String label,int bx,int by,int bw,int bh,Runnable action) {
+        addRenderableWidget(Button.builder(Component.literal(label),b->action.run()).bounds(bx,by,bw,bh).build());
     }
     private void refresh(){clearWidgets();init();}
-    private PackWorkspaceStore.Pack selectedPack() {
-        return list.stream().filter(p->p.id().equals(selected)).findFirst().orElse(null);
-    }
+    private PackWorkspaceStore.Pack selectedPack() { return list.stream().filter(p->p.id().equals(selected)).findFirst().orElse(null); }
     void open(String id) {
         try {
             var errors=packs.validate(id);
             if(!errors.isEmpty()) throw new FormzException("Invalid pack: "+errors.getFirst());
-            packs.opened(id);active=selected=id;choosing=false;armed=false;
+            packs.opened(id);active=selected=id;choosing=false;armed=false;more=false;
             minecraft.gui.setScreen(new PackWorkspaceScreen(this,packs,id));
         } catch(FormzException e){message=e.getMessage();refresh();}
     }
@@ -58,151 +57,140 @@ public final class StudioScreen extends Screen {
                 BufferedImage icon=null;
                 try {
                     var path=p.folder().resolve("pack.png");
-                    if(java.nio.file.Files.isRegularFile(path) && java.nio.file.Files.size(path)<=32L*1024*1024)
-                        icon=ImageIO.read(path.toFile());
+                    if(java.nio.file.Files.isRegularFile(path) && java.nio.file.Files.size(path)<=32L*1024*1024) icon=ImageIO.read(path.toFile());
                 } catch(Exception ignored) {}
+                FormzContent.Entry preview=FormzContent.entries().stream().filter(e->e.packId().equals(p.id()))
+                        .sorted(Comparator.comparingInt(e->e.kind()==FormzContent.Kind.FURNITURE?0:1)).findFirst().orElse(null);
                 stats.put(p.id(),new Stats((int)entries.stream().filter(c->c.kind()==ProjectStore.Kind.ITEM).count(),
                         (int)entries.stream().filter(c->c.kind()==ProjectStore.Kind.BLOCK).count(),
-                        (int)entries.stream().filter(c->c.kind()==ProjectStore.Kind.FURNITURE).count(),icon));
+                        (int)entries.stream().filter(c->c.kind()==ProjectStore.Kind.FURNITURE).count(),icon,preview));
             }
         } catch(FormzException e){list=List.of();message=e.getMessage();}
     }
     private void filter() {
         var result=new ArrayList<>(list);
-        if(recent && !choosing) {
-            var ids=packs.recent();result.removeIf(p->!ids.contains(p.id()));
-            result.sort(Comparator.comparingInt(p->ids.indexOf(p.id())));
-        }
+        if(recent && !choosing) {var ids=packs.recent();result.removeIf(p->!ids.contains(p.id()));result.sort(Comparator.comparingInt(p->ids.indexOf(p.id())));}
         result.removeIf(p->!(p.metadata().name()+" "+p.id()).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)));
-        visible=List.copyOf(result);page=Math.min(page,Math.max(0,(visible.size()-1)/rows()));
+        visible=List.copyOf(result);
+        int total=(visible.size()+2)/3+1;
+        scroll=Math.max(0,Math.min(scroll,Math.max(0,total-2)));
     }
+    private int totalRows(){return (visible.size()+2)/3+1;}
     private void chooseFolder() {
-        StudioFiles.folder(this,"Browse Pack Folder",folder->{
-            try {open(packs.openFolder(folder).id());} catch(FormzException e){message=e.getMessage();}
-        });
+        StudioFiles.folder(this,"Browse Pack Folder",folder->{try{open(packs.openFolder(folder).id());}catch(FormzException e){message=e.getMessage();}});
     }
     private void export() {
-        if(selectedPack()==null)return;
-        String id=selected;
-        StudioFiles.save(this,"Export Pack",id+".formz",file->{
-            try {packs.export(id,file);message="Pack exported.";} catch(FormzException e){message=e.getMessage();}
-        },".formz",".zip");
+        if(selectedPack()==null)return;String id=selected;
+        StudioFiles.save(this,"Export Pack",id+".formz",file->{try{packs.export(id,file);message="Pack exported.";}catch(FormzException e){message=e.getMessage();}},".formz",".zip");
     }
     private void duplicate() {
-        if(selectedPack()==null)return;
-        String original=selected;
-        minecraft.gui.setScreen(new WorkspacePrompt(this,"Duplicate pack — new namespace",
-                original.substring(0,Math.min(58,original.length()))+"_copy",id->{
-            var copy=packs.duplicate(original,id);selected=copy.id();message="Pack duplicated.";armed=false;
+        if(selectedPack()==null)return;String original=selected;
+        minecraft.gui.setScreen(new WorkspacePrompt(this,"Duplicate pack — new ID",PackWorkspaceStore.suggestedId(original+"_copy"),id->{
+            var copy=packs.duplicate(original,id);selected=copy.id();message="Pack duplicated.";armed=false;refresh();
         }));
     }
     private void delete() {
         if(selectedPack()==null)return;
         if(!armed){armed=true;message="Confirm to move this pack to .studio-trash.";refresh();return;}
-        try {packs.trash(selected);if(active.equals(selected))active="";selected="";message="Pack moved to .studio-trash.";}
+        try{packs.trash(selected);if(active.equals(selected))active="";selected="";message="Pack moved to .studio-trash.";}
         catch(FormzException e){message=e.getMessage();}
-        armed=false;refresh();
+        armed=false;more=false;refresh();
     }
+    private void newPack(){minecraft.gui.setScreen(new PackSettingsScreen(this,packs,null));}
+    private void importPack(){StudioFiles.open(this,"Import Pack",file->minecraft.gui.setScreen(new PackImportScreen(this,packs,file)),".formz",".zip");}
     @Override protected void init() {
-        scan();filter();
-        int x=x(),w=w(),third=(w-8)/3;
-        btn("Create New Pack",x,28,third,()->minecraft.gui.setScreen(new PackSettingsScreen(this,packs,null)));
-        btn(choosing?"Browse Folder":"Open Existing",x+third+4,28,third,()->{
-            if(choosing) chooseFolder();
-            else {choosing=true;recent=false;selected="";query="";page=0;message="Select a pack or browse for a folder.";refresh();}
-        });
-        btn("Import Pack",x+2*(third+4),28,third,()->{
-            StudioFiles.open(this,"Browse Pack Archive",file->
-                    minecraft.gui.setScreen(new PackImportScreen(this,packs,file)),".formz",".zip");
-        });
-        btn("Recent Packs",x,54,(w-4)/2,()->{recent=true;choosing=false;page=0;selected="";refresh();});
-        btn("Pack Library",x+(w-4)/2+4,54,(w-4)/2,()->{recent=false;choosing=false;page=0;selected="";refresh();});
-        builtQuery=query;
-        search=new EditBox(font,x,78,w,20,Component.literal("Search packs"));
-        search.setHint(Component.literal("Search packs"));search.setValue(query);
-        search.setResponder(s->{query=s;page=0;});addRenderableWidget(search);
-        int listY=height<240?100:104;
-        for(int i=0;i<rows() && page*rows()+i<visible.size();i++) {
-            var p=visible.get(page*rows()+i);
-            addRenderableWidget(new PackRow(x,listY+i*46,left(),p,height<240));
+        scan();filter();int x=x(),y=y();
+        btn("×",x+264,y+6,48,16,this::onClose);
+        btn("Open Folder",x+8,y+208,70,16,this::chooseFolder);
+        builtQuery=query;search=new EditBox(font,x+82,y+6,176,16,Component.literal("Search packs"));
+        search.setHint(Component.literal("Search packs"));search.setValue(query);search.setResponder(s->{query=s;scroll=0;});addRenderableWidget(search);
+        int rows=totalRows();
+        for(int row=0;row<2 && row+scroll<rows;row++) for(int col=0;col<3;col++) {
+            int index=(row+scroll)*3+col,bx=x+8+col*100,by=y+28+row*74;
+            if(index<visible.size()) addRenderableWidget(new GalleryCard(bx,by,visible.get(index)));
+            else if(index==visible.size()) addRenderableWidget(new GalleryAction(bx,by,"Create New Pack",this::newPack));
+            else if(index==visible.size()+1) addRenderableWidget(new GalleryAction(bx,by,"Import Pack",this::importPack));
         }
-        int y=height<240?height-78:height-86,rx=rightX(),rw=rightW(),half=(rw-4)/2;
-        btn("Open",rx,y,rw,()->{if(selectedPack()!=null)open(selected);});
-        btn("Edit Settings",rx,y+22,half,()->{
-            if(selectedPack()!=null) minecraft.gui.setScreen(new PackSettingsScreen(this,packs,selected));
-        });
-        btn("Duplicate",rx+half+4,y+22,half,this::duplicate);
-        btn("Export",rx,y+44,half,this::export);
-        btn(armed?"Confirm":"Delete",rx+half+4,y+44,half,this::delete);
-        btn("<",x,height-30,30,()->{page=Math.max(0,page-1);refresh();});
-        btn(">",x+34,height-30,30,()->{page++;refresh();});
-        btn("Reload",x+68,height-30,58,()->{
-            if(minecraft.level!=null && !minecraft.hasSingleplayerServer()){message="Reload requires singleplayer.";return;}
-            try {var r=FormzContent.reload();minecraft.reloadResourcePacks();message="Loaded "+r.entries()+" entries, "+r.errors()+" errors.";}
-            catch(FormzException e){message=e.getMessage();}
-        });
+        if(rows>2) { /* scrollbar is handled directly in mouse events */ }
+        if(!selected.isEmpty()) {
+            int by=y+178;
+            if(more) {
+                btn("Export",x+152,by,72,20,this::export);
+                btn(armed?"Confirm Delete":"Delete",x+228,by,84,20,this::delete);
+                btn("Back",x+8,by,64,20,()->{more=false;refresh();});
+            } else {
+                btn("Open",x+8,by,92,20,()->open(selected));
+                btn("Edit",x+104,by,62,20,()->minecraft.gui.setScreen(new PackSettingsScreen(this,packs,selected)));
+                btn("Duplicate",x+170,by,84,20,this::duplicate);
+                btn("…",x+258,by,54,20,()->{more=true;refresh();});
+            }
+        }
         var drafts=new DraftStore(FormzContent.packDirectory());
-        if(drafts.exists()) btn("Recover",x+130,4,60,()->{
-            try {
-                var d=drafts.read();String id=Json.string(d,"namespace");
-                var parent=new PackWorkspaceScreen(this,packs,id);
-                var original=packs.content(id).stream().filter(p->p.key().equals(d.has("original") && !d.get("original").isJsonNull()?d.get("original").getAsString():"")).findFirst().orElse(null);
+        if(drafts.exists()) btn("Recover",x+82,y+208,64,16,()->{
+            try {var d=drafts.read();String id=Json.string(d,"namespace");var parent=new PackWorkspaceScreen(this,packs,id);
+                var original=packs.content(id).stream().filter(p->p.key().equals(d.has("original")&&!d.get("original").isJsonNull()?d.get("original").getAsString():"")).findFirst().orElse(null);
                 minecraft.gui.setScreen(new StudioEditor(parent,packs.projects(),ProjectStore.Kind.valueOf(Json.string(d,"kind")),original,false,d));
             } catch(Exception e){message="Cannot recover: "+e.getMessage();}
         });
-        btn("Back",width-58,4,54,this::onClose);
     }
-    private void icon(GuiGraphicsExtractor g,BufferedImage image,int x,int y,int size) {
-        if(image==null){g.fill(x,y,x+size,y+size,0xFF51616B);return;}
-        for(int j=0;j<size;j++) for(int i=0;i<size;i++)
-            g.fill(x+i,y+j,x+i+1,y+j+1,image.getRGB(i*image.getWidth()/size,j*image.getHeight()/size));
-    }
-    private final class PackRow extends Button {
+    private final class GalleryCard extends Button {
         private final PackWorkspaceStore.Pack pack;
-        PackRow(int x,int y,int w,PackWorkspaceStore.Pack p,boolean compact) {
-            super(x,y,w,compact?22:44,Component.literal(p.metadata().name()),b->{selected=p.id();armed=false;StudioScreen.this.message="";refresh();},DEFAULT_NARRATION);
-            pack=p;
+        GalleryCard(int x,int y,PackWorkspaceStore.Pack p) {
+            super(x,y,96,70,Component.literal(p.metadata().name()),b->{
+                if(selected.equals(p.id())) {open(p.id());return;}
+                selected=p.id();armed=false;more=false;StudioScreen.this.message="";refresh();
+            },DEFAULT_NARRATION);pack=p;
         }
         @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta) {
-            boolean on=selected.equals(pack.id());
-            g.fill(getX(),getY(),getRight(),getBottom(),on?0xFFFFD477:0xFF52616A);
-            g.fill(getX()+1,getY()+1,getRight()-1,getBottom()-1,on?0xFF455244:isHoveredOrFocused()?0xFF394750:0xFF293138);
+            int color=selected.equals(pack.id())?0xFFFFD477:isHoveredOrFocused()?0xFF555555:0xFF000000;
+            box(g,getX(),getY(),96,70,color);g.fill(getX()+2,getY()+2,getX()+94,getY()+43,0xFF464B52);
             Stats s=stats.get(pack.id());
-            if(getHeight()<30) {
-                String compact=pack.metadata().name()+"  ·  "+pack.id()+(StudioScreen.this.active.equals(pack.id())?"  Open":"");
-                g.text(font,font.plainSubstrByWidth(compact,Math.max(1,getWidth()-8)),getX()+4,getY()+7,0xFFE8F0EA,false);
-                return;
-            }
-            if(s!=null) icon(g,s.icon(),getX()+4,getY()+5,24);
-            int tx=getX()+32,tw=Math.max(1,getWidth()-36);
-            g.text(font,font.plainSubstrByWidth(pack.metadata().name()+(StudioScreen.this.active.equals(pack.id())?" *":""),tw),tx,getY()+3,0xFFE8F0EA,false);
-            String info=pack.id()+" v"+pack.metadata().version();
-            g.text(font,font.plainSubstrByWidth(info,tw),tx,getY()+13,0xFFB9C8C1,false);
-            if(s!=null) g.text(font,font.plainSubstrByWidth("Items "+s.items()+"  Blocks "+s.blocks()+"  Furniture "+s.furniture(),tw),tx,getY()+23,0xFFB9C8C1,false);
-            g.text(font,font.plainSubstrByWidth("Modified "+pack.modified().toString().substring(0,10),tw),tx,getY()+33,0xFFB9C8C1,false);
+            if(s!=null && s.preview()!=null && s.preview().item()!=null) g.item(new ItemStack(s.preview().item()),getX()+38,getY()+13);
+            else if(s!=null && s.icon()!=null) image(g,s.icon(),getX()+36,getY()+7,24);
+            else g.text(font,"FZ",getX()+37,getY()+20,0xFFFFFFFF,false);
+            String fullName=pack.metadata().name(),name=ellipsis(fullName,90);
+            g.text(font,name,getX()+3,getY()+47,0xFFFFFFFF,false);
+            if(font.width(fullName)>90&&mx>=getX()&&mx<getRight()&&my>=getY()&&my<getBottom())g.setTooltipForNextFrame(font,Component.literal(fullName),mx,my);
+            int count=s==null?0:s.items()+s.blocks()+s.furniture();
+            g.text(font,count+" items",getX()+3,getY()+58,0xFFE5E5E5,false);
         }
     }
-    @Override public void tick() {
-        if(!query.equals(builtQuery)) {
-            boolean focus=search!=null && search.isFocused();refresh();
-            if(focus){setFocused(search);search.setFocused(true);search.setCursorPosition(query.length());}
+    private final class GalleryAction extends Button {
+        private final String label;
+        GalleryAction(int x,int y,String label,Runnable action){super(x,y,96,70,Component.literal(label),b->action.run(),DEFAULT_NARRATION);this.label=label;}
+        @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta){
+            g.fill(getX(),getY(),getRight(),getBottom(),isHoveredOrFocused()?0xFF707070:0xFF999999);
+            g.fill(getX()+2,getY()+2,getRight()-2,getBottom()-2,0xFFB7B7B7);
+            String symbol=label.startsWith("Create")?"+":"↓";
+            g.text(font,symbol,getX()+40,getY()+13,0xFF555555,false);
+            String text=font.plainSubstrByWidth(label,88);g.text(font,text,getX()+(96-font.width(text))/2,getY()+48,0xFF404040,false);
         }
     }
+    private static void image(GuiGraphicsExtractor g,BufferedImage source,int x,int y,int size) {
+        for(int py=0;py<size;py++)for(int px=0;px<size;px++)g.fill(x+px,y+py,x+px+1,y+py+1,source.getRGB(px*source.getWidth()/size,py*source.getHeight()/size));
+    }
+    private String ellipsis(String text,int maxWidth){if(font.width(text)<=maxWidth)return text;String value=text;while(!value.isEmpty()&&font.width(value+"…")>maxWidth)value=value.substring(0,value.length()-1);return value+"…";}
+    private static void box(GuiGraphicsExtractor g,int x,int y,int w,int h,int edge) {
+        g.fill(x,y,x+w,y+h,edge);g.fill(x+2,y+2,x+w-2,y+h-2,0xFF8B8B8B);
+    }
+    @Override public void tick(){if(!query.equals(builtQuery)){boolean focus=search!=null&&search.isFocused();refresh();if(focus){setFocused(search);search.setFocused(true);search.setCursorPosition(query.length());}}}
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta) {
-        g.fill(0,0,width,height,0xFF20242A);
-        g.text(font,choosing?"Open Existing Pack":"FormZ Packs",x(),10,0xFFE8F0EA,false);
-        int rx=rightX(),rw=rightW();
-        g.text(font,"Selected Pack",rx,104,0xFFB9C8C1,false);
-        var p=selectedPack();
-        if(p==null) g.text(font,"No Selection",rx,118,0xFFB9C8C1,false);
-        else {
-            g.text(font,font.plainSubstrByWidth(p.metadata().name(),rw),rx,118,0xFFFFDD77,false);
-            g.text(font,font.plainSubstrByWidth(p.id()+" v"+p.metadata().version(),rw),rx,130,0xFFB9C8C1,false);
-            g.text(font,font.plainSubstrByWidth("Modified "+p.modified().toString(),rw),rx,142,0xFFB9C8C1,false);
-        }
-        g.text(font,font.plainSubstrByWidth(message,w()),x(),height-9,0xFFFFCC77,false);
+        int x=x(),y=y();panel(g,x,y,W,H);g.text(font,"FormZ Studio",x+8,y+8, TEXT,false);
+        int rows=totalRows();if(rows>2){int sy=y+28,sh=144,thumb=Math.max(20,sh*2/rows),ty=sy+(sh-thumb)*scroll/(rows-2);g.fill(x+308,sy,x+314,sy+sh,0xFF555555);g.fill(x+308,ty,x+314,ty+thumb,0xFFC7C7C7);}
+        if(!message.isBlank()) g.text(font,font.plainSubstrByWidth(message,158),x+150,y+218,0xFF704500,false);
         super.extractRenderState(g,mx,my,delta);
     }
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent e,boolean doubleClick) {
+        if(e.x()>=x()+308 && e.x()<x()+314 && e.y()>=y()+28 && e.y()<y()+172 && totalRows()>2){dragging=true;dragOffset=0;return true;}
+        return super.mouseClicked(e,doubleClick);
+    }
+    @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent e,double dx,double dy) {
+        if(dragging){int max=Math.max(0,totalRows()-2),next=Math.max(0,Math.min(max,(int)((e.y()-y()-28)*max/124.0)));if(next!=scroll){scroll=next;refresh();}return true;}
+        return super.mouseDragged(e,dx,dy);
+    }
+    @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent e){dragging=false;return super.mouseReleased(e);}
+    @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){int max=Math.max(0,totalRows()-2);scroll=Math.max(0,Math.min(max,scroll+(sy>0?-1:1)));return true;}
     @Override public void onClose(){minecraft.gui.setScreen(new FormzScreen());}
     @Override public boolean isPauseScreen(){return false;}
+    private static void panel(GuiGraphicsExtractor g,int x,int y,int w,int h){g.fill(x,y,x+w,y+h,0xFF000000);g.fill(x+1,y+1,x+w-1,y+h-1,PANEL);g.fill(x+1,y+1,x+w-2,y+3,0xFFFFFFFF);g.fill(x+1,y+1,x+3,y+h-2,0xFFFFFFFF);g.fill(x+2,y+h-3,x+w-1,y+h-1,0xFF555555);g.fill(x+w-3,y+2,x+w-1,y+h-1,0xFF555555);}
 }
