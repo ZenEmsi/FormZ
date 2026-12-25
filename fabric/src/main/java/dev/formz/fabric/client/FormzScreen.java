@@ -12,7 +12,6 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.server.permissions.Permissions;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
@@ -318,10 +317,8 @@ public final class FormzScreen extends Screen {
 
     private boolean isOperator() {
         if (minecraft.player == null) return false;
-        if (minecraft.hasSingleplayerServer()) {
-            var serverPlayer = minecraft.getSingleplayerServer().getPlayerList().getPlayer(minecraft.player.getUUID());
-            return serverPlayer != null && serverPlayer.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
-        }
+        // The pack folder is the player's own in singleplayer, with or without cheats.
+        if (minecraft.hasSingleplayerServer()) return true;
         return minecraft.player.connection.getCommands().getRoot().getChild("gamemode") != null;
     }
 
@@ -346,8 +343,12 @@ public final class FormzScreen extends Screen {
                     ItemStack remaining = stack.copy();
                     while (!remaining.isEmpty()) {
                         ItemStack part = remaining.copyWithCount(Math.min(remaining.getCount(), remaining.getMaxStackSize()));
-                        if (!player.getInventory().add(part)) break;
-                        remaining.shrink(part.getCount());
+                        int size = part.getCount();
+                        // add() takes the items out of the stack it is given; what is left did not fit.
+                        player.getInventory().add(part);
+                        int moved = size - part.getCount();
+                        if (moved == 0) break;
+                        remaining.shrink(moved);
                     }
                     added = remaining.getCount() != stack.getCount();
                     player.containerMenu.broadcastChanges();

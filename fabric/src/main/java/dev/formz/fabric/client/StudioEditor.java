@@ -132,7 +132,7 @@ final class StudioEditor extends Screen {
         button(label,x,y,w,action,null);
     }
     private void button(String label,int x,int y,int w,Runnable action,String hint) {
-        if(x>=split() && ((y<56 && y!=30) || (y<height-30 && y+20>height-48))) return;
+        if(x>=split() && (((y>=26 && y<56 && y!=30)) || (y>=56 && y<height-30 && y+20>height-48))) return;
         var b=new FlatButton(label,x,y,w,action);
         if(hint!=null) b.setTooltip(Tooltip.create(Component.literal(hint)));
         addRenderableWidget(b);
@@ -259,6 +259,11 @@ final class StudioEditor extends Screen {
             initBasic(x,right);
         } else initTechnical(x,right);
         cameraButtons();
+        if(hasSelection()) {
+            int bar=height-49;
+            button("Edit",Math.max(4,s-80),bar,36,this::inspectSelection,"Inspect the selected object.");
+            button("Clear",Math.max(42,s-42),bar,38,()->{clearSelection();refresh();},"Clear selection.");
+        }
         initNext(x,right);
     }
     private void initNext(int x,int w) {

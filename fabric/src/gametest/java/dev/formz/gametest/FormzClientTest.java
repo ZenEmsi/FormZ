@@ -50,7 +50,14 @@ public class FormzClientTest implements FabricClientGameTest {
             require(first.startsWith("formz:"), "the menu did not give an item, got " + first);
 
             addPack(context.computeOnClient(client -> FormzContent.packDirectory()));
-            context.clickScreenButton("formz.menu.reload");
+            // Reload sits on the pack page and is drawn by the screen itself, so it is clicked by position.
+            studioButton(context, "< Pack", false);
+            context.runOnClient(client -> {
+                var screen = client.gui.screen();
+                int x = Math.max(0, (screen.width - 290) / 2), y = Math.max(0, (screen.height - 234) / 2);
+                screen.mouseClicked(new MouseButtonEvent(x + 242, y + 15, new MouseButtonInfo(
+                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+            });
             context.waitTicks(200);
             require(context.computeOnClient(client -> FormzContent.entries().stream()
                     .anyMatch(e -> e.packId().equals("live_pack"))), "the new pack was not loaded");
@@ -102,20 +109,19 @@ public class FormzClientTest implements FabricClientGameTest {
             });
             studioButton(context,"Import as Copy",false);
             require(java.nio.file.Files.isRegularFile(packs.resolve("import_browse_test/pack.json")),"Browser import failed");
-            studioButton(context,"Dashboard",false);
-            studioButton(context,"Open Existing",false);
-            studioButton(context,"Browse Folder",false);
+            studioButton(context,"< Pack",false);
+            assertResponsive(context);
+            studioButton(context,"Open Folder",false);
             studioPath(context,packs.resolve("modern_furniture"));
             studioButton(context,"Use Folder",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Pack Workspace")),
                     "Folder browser did not open the pack workspace");
             assertResponsive(context);
-            studioButton(context,"Dashboard",false);
-            studioButton(context,"Open Existing",false);
-            studioButton(context,"Browse Folder",false);
+            studioButton(context,"< Pack",false);
+            studioButton(context,"Open Folder",false);
             studioPath(context,browseDir);
             studioButton(context,"Use Folder",false);
-            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("FormZ Packs")),
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("FormZ Studio")),
                     "Invalid folder should return to the dashboard");
             packStore.trash("import_browse_test");
             java.nio.file.Files.delete(archive);java.nio.file.Files.delete(browseDir);
@@ -130,11 +136,11 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Create & Open",false);
             require(java.nio.file.Files.isRegularFile(packs.resolve("workspace_test/pack.json")),"Pack wizard did not create a pack");
             studioButton(context,"Items",false);
-            studioButton(context,"Create New",false);
+            studioButton(context,"+ Create",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Content Editor")),
                     "Pack did not open the Content Editor");
             context.runOnClient(c->c.gui.screen().onClose());
-            studioButton(context,"Dashboard",false);
+            studioButton(context,"< Pack",false);
             context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             java.nio.file.Files.delete(packs.resolve("workspace_test/pack.json"));
             java.nio.file.Files.delete(packs.resolve("workspace_test"));
@@ -145,17 +151,21 @@ public class FormzClientTest implements FabricClientGameTest {
             store.save("modern_furniture",ProjectStore.Kind.FURNITURE,data,null);
             context.runOnClient(c->c.gui.setScreen(new StudioScreen()));
             context.waitTicks(5);
-            studioButton(context,"Pack Library",false);
-            for(int i=0;i<8 && !studioVisible(context,"Modern Furniture");i++) studioButton(context,">",false);
             studioButton(context,"Modern Furniture",true);
             studioButton(context,"Open",false);
             studioButton(context,"Furniture",false);
-            for(int i=0;i<8;i++) {
-                boolean visible=studioVisible(context,"Studio Test");
-                if(visible) break;
-                studioButton(context,">",false);
-            }
-            studioButton(context,"Studio Test",true);
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("Search")){box.setValue("Studio Test");return;}
+                throw new AssertionError("Project search field missing");
+            });
+            context.waitTicks(3);
+            context.runOnClient(c->{
+                var screen=c.gui.screen();
+                int x=Math.max(0,(screen.width-320)/2),y=Math.max(0,(screen.height-220)/2);
+                screen.mouseClicked(new MouseButtonEvent(x+94,y+62,new MouseButtonInfo(
+                        com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),false);
+            });
             studioButton(context,"Open Editor",false);
             context.waitTicks(10);
             context.takeScreenshot("8_studio_preview");
@@ -172,7 +182,7 @@ public class FormzClientTest implements FabricClientGameTest {
             studioButton(context,"Face:",true);
             studioButton(context,"UV",false);
             studioButton(context,"Undo",false);
-            studioButton(context,"Save copy",false);
+            studioButton(context,"Save Copy",false);
             context.waitTicks(5);
             studioButton(context,"Parts",false);
             studioButton(context,"Part 1",true);
@@ -181,10 +191,10 @@ public class FormzClientTest implements FabricClientGameTest {
                     "Selected model part did not open its inspector");
             studioButton(context,"Back",false);
             studioButton(context,"Clear",false);
-            studioButton(context,"Next",false);
+            studioButton(context,"Next",true);
             studioButton(context,"Choose from pack",false);
             studioButton(context,"textures/",true);
-            studioButton(context,"Next",false);
+            studioButton(context,"Next",true);
             studioButton(context,"Custom Size",true);
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.AbstractSliderButton slider
@@ -216,7 +226,7 @@ public class FormzClientTest implements FabricClientGameTest {
             });
             studioButton(context,"Apply transform",false);
             studioButton(context,"Apply",false);
-            studioButton(context,"Next",false);
+            studioButton(context,"Next",true);
             studioButton(context,"Seats: Off",false);
             studioButton(context,"Edit seats in 3D",false);
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Seat Editor")),
@@ -240,10 +250,6 @@ public class FormzClientTest implements FabricClientGameTest {
             store.delete(project);
         } catch(Exception e) {throw new AssertionError("Studio workflow failed",e);}
     }
-    private static boolean studioVisible(ClientGameTestContext context,String label) {
-        return context.computeOnClient(c->c.gui.screen().children().stream()
-                .anyMatch(child->child instanceof Button b && b.getMessage().getString().startsWith(label)));
-    }
     private static void studioPath(ClientGameTestContext context,java.nio.file.Path path) {
         context.runOnClient(c->{
             for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
@@ -260,14 +266,16 @@ public class FormzClientTest implements FabricClientGameTest {
                     b.onPress(new KeyEvent(0,0,0)); return;
                 }
             }
-            throw new AssertionError("Missing Studio button: "+label);
+            String buttons=c.gui.screen().children().stream().filter(child->child instanceof Button).map(child->((Button)child).getMessage().getString()).toList().toString();
+            throw new AssertionError("Missing Studio button: "+label+" on "+c.gui.screen().getTitle().getString()+"; buttons="+buttons);
         });
     }
     private static void assertResponsive(ClientGameTestContext context) {
         context.runOnClient(c->{
             var screen=c.gui.screen();
             int oldWidth=screen.width,oldHeight=screen.height;
-            int[][] sizes={{320,200},{320,240},{427,240},{640,360},{960,540},{1920,1080}};
+            // Minecraft picks a GUI scale that leaves at least 320x240.
+            int[][] sizes={{320,240},{427,240},{640,360},{960,540},{1920,1080}};
             for(int[] size:sizes) {
                 screen.resize(size[0],size[1]);
                 var widgets=screen.children().stream().filter(child->child instanceof net.minecraft.client.gui.components.AbstractWidget)
