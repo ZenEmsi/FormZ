@@ -1331,6 +1331,7 @@ final class StudioEditor extends Screen {
     }
     @Override public boolean mouseClicked(MouseButtonEvent event,boolean doubleClick) {
         double x=event.x(),y=event.y();
+        int backW=width<260?34:48; if(!(x>=4 && x<4+backW && y>=4 && y<24))armed=false;
         if(split()>=120 && x>=split()-82 && x<split()-4 && y>=30 && y<50)
             return super.mouseClicked(event,doubleClick);
         if(!inViewport(x,y) || viewport.view()==null) return super.mouseClicked(event,doubleClick);
@@ -1444,6 +1445,7 @@ final class StudioEditor extends Screen {
         return super.mouseScrolled(x,y,sx,sy);
     }
     @Override public boolean keyPressed(KeyEvent event) {
+        if(armed && event.key()!=InputConstants.KEY_ESCAPE)armed=false;
         if(event.hasControlDown()) {
             if(event.key()==InputConstants.KEY_Z) {history.undo();clearSelection();invalid.clear();refresh();return true;}
             if(event.key()==InputConstants.KEY_Y) {history.redo();clearSelection();invalid.clear();refresh();return true;}
@@ -1678,7 +1680,7 @@ final class StudioEditor extends Screen {
     }
     @Override public void onClose() {
         if ((history.dirty() || !namespace.equals(savedNamespace) || (original == null && !history.current().entrySet().isEmpty())) && !armed) {
-            armed=true; message="Press Back again to discard unsaved changes."; return;
+            armed=true; message="Press Back or Esc again to discard unsaved changes. Any other action keeps editing."; return;
         }
         if (ownsDraft) try { drafts.clear(); } catch(FormzException e) { message=e.getMessage(); return; }
         minecraft.gui.setScreen(parent);

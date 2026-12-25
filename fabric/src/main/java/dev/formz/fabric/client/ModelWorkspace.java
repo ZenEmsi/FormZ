@@ -17,6 +17,7 @@ import dev.formz.core.content.StructureSize;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -34,6 +35,7 @@ import java.util.function.Consumer;
 final class ModelWorkspace extends Screen {
     private enum Tool { SELECT, MOVE, SIZE, PIVOT, ROTATE }
     private final Screen parent;
+    private final String modelTitle;
     private final ProjectStore store;
     private final String namespace;
     private final Consumer<String> apply;
@@ -54,23 +56,29 @@ final class ModelWorkspace extends Screen {
     private CubeModelDocument.Scene scene;
     private double[] bounds={0,0,0,1,1,1};
     private double yaw=35,pitch=25,zoom=1,panX,panY;
-    private int selected=-1,first,revision,dragAxis=-1;
+    private int selected=-1,first,revision,dragAxis=-1,outlinerScroll,transformScroll;
     private Tool tool=Tool.SELECT;
-    private boolean grid=true,dragView,pan,dragTransform,confirmDiscard;
+    private boolean grid=true,dragView,pan,dragTransform,confirmDiscard,dragOutlinerScroll,dragTransformScroll;
     private double lastX,lastY,startX,startY;
+    private double scrollDragY;
     private JsonObject dragStart;
     private final EditBox[][] inputs=new EditBox[4][3];
+    private final double[][] inputValues=new double[4][3];
+    private final boolean[][] invalidInputs=new boolean[4][3];
+    private final boolean[][] transformEdited=new boolean[4][3];
+    private final String[][] transformDraft=new String[4][3];
+    private boolean invalidTransform;
     private TransformGizmo dragGizmo;
     private String message="";
-    private int left(){return Math.min(112,Math.max(70,width/6));}
-    private int right(){return Math.min(180,Math.max(112,width/4));}
+    private int left(){return Math.min(220,Math.max(96,width/5));}
+    private int right(){return Math.min(270,Math.max(120,width/4));}
     private int vx(){return left()+4;}
     private int vw(){return Math.max(24,width-left()-right()-8);}
     private int vy(){return 54;}
     private int vh(){return Math.max(24,height-82);}
     private int rx(){return width-right();}
     private int panelWidth(){return right()-12;}
-    private int listY(){return vy()+(height>=300?100:height>=200?72:20);}
+    private int listY(){return vy()+27;}
     private record Entry(String label,int index,int depth,String group) {}
     private void outline(JsonArray nodes,int depth,Map<String,Integer> cubes,Map<String,JsonObject> groups,
                          Set<String> seen,List<Entry> entries) {
@@ -118,6 +126,8 @@ final class ModelWorkspace extends Screen {
                    Consumer<String> apply) throws FormzException {
         super(Component.literal("Model Workspace"));
         this.parent=parent;this.store=store;this.namespace=namespace;this.texture=texture;this.apply=apply;
+        String leaf=source==null||source.isBlank()?"Model Editor":Path.of(source).getFileName().toString();
+        int dot=leaf.lastIndexOf('.');modelTitle=dot>0?leaf.substring(0,dot):leaf;
         this.guides=guides==null?null:guides.deepCopy();this.guideSize=guideSize;showGuides=guides!=null;
         if(this.guides!=null){ShapeDocument.prepareBoxes(this.guides);ShapeDocument.prepareSeats(this.guides);}
         boolean bb=source!=null && source.toLowerCase(Locale.ROOT).endsWith(".bbmodel");
@@ -147,18 +157,44 @@ final class ModelWorkspace extends Screen {
         clearWidgets();init();
     }
     private final class Flat extends Button {
-        private final boolean on;
-        Flat(String label,int x,int y,int w,boolean on,Runnable action) {
-            super(x,y,w,20,Component.literal(label),b->action.run(),DEFAULT_NARRATION);this.on=on;
+        private final boolean on,danger;
+        Flat(String label,int x,int y,int w,boolean on,boolean danger,Runnable action) {
+            super(x,y,w,20,Component.literal(label),b->action.run(),DEFAULT_NARRATION);this.on=on;this.danger=danger;
         }
         @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta) {
-            g.fill(getX(),getY(),getRight(),getBottom(),on?0xFF347BC3:isHoveredOrFocused()?0xFF384552:0xFF252C34);
-            String s=font.plainSubstrByWidth(getMessage().getString(),getWidth()-4);
+            int color=!active?0xFF20252B:danger?(isHoveredOrFocused()?0xFFB94343:0xFF873535):on?0xFF347BC3:isHoveredOrFocused()?0xFF384552:0xFF252C34;
+            g.fill(getX(),getY(),getRight(),getBottom(),color);
+            String s=clipped(getMessage().getString(),getWidth()-8);
             g.text(font,s,getX()+(getWidth()-font.width(s))/2,getY()+6,active?0xFFE5ECF3:0xFF707980,false);
         }
     }
     private void button(String text,int x,int y,int w,boolean on,Runnable action) {
-        addRenderableWidget(new Flat(text,x,y,Math.max(18,w),on,action));
+        button(text,x,y,w,on,true,false,action);
+    }
+    private void button(String text,int x,int y,int w,boolean on,boolean enabled,boolean danger,Runnable action) {
+        if(x>=rx() && y>=vy() && y<height-72 && (y<transformTop() || y+20>transformBottom()))return;
+        Flat b=new Flat(text,x,y,Math.max(18,w),on,danger,action);b.active=enabled;
+        if(font.width(text)>Math.max(1,w-8))b.setTooltip(Tooltip.create(Component.literal(text)));
+        addRenderableWidget(b);
+    }
+    private String clipped(String value,int maxWidth) {
+        if(font.width(value)<=maxWidth)return value;
+        return font.plainSubstrByWidth(value,Math.max(1,maxWidth-font.width("…")))+"…";
+    }
+    private int outlinerCount() { return Math.max(0,(height-30-listY())/20); }
+    private int outlinerMax(List<Entry> items) { return Math.max(0,items.size()-outlinerCount()); }
+    private int transformContentHeight(){return 4*46;}
+    private int transformTop(){return vy()+28;}
+    private int transformBottom(){return height-76;}
+    private int transformMaxScroll(){return Math.max(0,transformContentHeight()-Math.max(0,transformBottom()-transformTop()));}
+    private int outlinerTrackHeight(){return Math.max(1,height-30-listY());}
+    private int outlinerThumbHeight(List<Entry> items) {
+        int count=outlinerCount(),track=outlinerTrackHeight();
+        return items.size()<=count?track:Math.max(18,track*count/Math.max(1,items.size()));
+    }
+    private void setOutlinerScroll(int next) {
+        List<Entry> items;try{items=entries();}catch(FormzException e){items=List.of();}
+        first=Math.max(0,Math.min(outlinerMax(items),next));clearWidgets();init();
     }
     private void action(Runnable action) {
         try {action.run();rebuild(false);} catch(RuntimeException e){message=e.getMessage();}
@@ -168,92 +204,140 @@ final class ModelWorkspace extends Screen {
         catch(FormzException e){message=e.getMessage();}
     }
     @Override protected void init() {
-        int x=4, unit=Math.min(45,Math.max(18,(width-36)/9));
-        for(Tool t:Tool.values()) {
-            String label=switch(t){case SELECT->"Select";case MOVE->"Move";case SIZE->"Size";case PIVOT->"Pivot";case ROTATE->"Rotate";};
-            int w=unit;
-            button(label,x,27,w,t==tool,()->{tool=t;clearWidgets();init();});x+=w+3;
+        for(int r=0;r<4;r++)Arrays.fill(inputs[r],null);
+        int headerW=width<300?34:42,saveW=width<300?52:66;
+        int backX=4,undoX=width-saveW-4-42*2-6,redoX=undoX+48,saveX=width-saveW-4;
+        button("Back",backX,4,headerW,false,this::onClose);
+        String title=modelTitle+(history.dirty()?" *":"");int titleEnd=Math.max(64,undoX-8);
+        int titleWidth=Math.max(20,titleEnd-60);
+        button("Undo",undoX,4,42,false,history.canUndo(),false,()->{clearTransformDraft();history.undo();selected=-1;rebuild(false);});
+        button("Redo",redoX,4,42,false,history.canRedo(),false,()->{clearTransformDraft();history.redo();selected=-1;rebuild(false);});
+        button("Save Copy",saveX,4,saveW,false,!scene.mesh().triangles().isEmpty(),false,this::save);
+
+        int modeW=Math.min(222,Math.max(135,width-right()-150)),modeUnit=Math.max(24,(modeW-12)/5);
+        String[] full={"Select","Move","Size","Pivot","Rotate"},shortNames={"Sel","Move","Size","Pivot","Rot"};
+        int tx=4;for(int i=0;i<Tool.values().length;i++) {
+            Tool t=Tool.values()[i];int w=i==Tool.values().length-1?modeW-(modeUnit+3)*4:modeUnit;
+            button(modeW<180?shortNames[i]:full[i],tx,27,w,t==tool,()->{tool=t;clearWidgets();init();});tx+=w+3;
         }
-        button("Grid",x,27,unit,grid,()->{grid=!grid;clearWidgets();init();});x+=unit+3;
-        button("Frame",x,27,unit,false,()->rebuild(true));x+=unit+3;
-        if(x+24<=width) {
-            int uvWidth=Math.min(30,width-x-4);
-            button("UV",x,27,uvWidth,uvMode,()->{uvMode=!uvMode;clearWidgets();init();});x+=uvWidth+3;
-            if(guides!=null && x+40<=width)button("Shapes",x,27,40,showGuides,()->{
-                showGuides=!showGuides;rebuild(true);
-            });
-        }
-        button("Undo",4,4,42,false,()->{history.undo();selected=-1;rebuild(false);});
-        button("Redo",49,4,42,false,()->{history.redo();selected=-1;rebuild(false);});
-        button("Save copy",94,4,66,true,this::save);
-        button("Back",width-46,4,42,false,this::onClose);
-        boolean compact=height<230;
-        button("+ Cube",4,54+vh()+3,Math.min(60,left()-8),false,()->{
-            JsonObject next=history.current();
-            try{selected=document.add(next);mutate(next);}catch(FormzException e){message=e.getMessage();}
+        int actionsW=Math.min(228,Math.max(128,right()-4)),actionGap=3,actionUnit=(actionsW-actionGap*3)/4,ax=width-actionsW-4;
+        button("Grid",ax,27,actionUnit,grid,()->{grid=!grid;clearWidgets();init();});ax+=actionUnit+actionGap;
+        button("Frame",ax,27,actionUnit,false,()->rebuild(true));ax+=actionUnit+actionGap;
+        button("UV",ax,27,actionUnit,uvMode,()->{uvMode=!uvMode;transformScroll=0;clearWidgets();init();});ax+=actionUnit+actionGap;
+        button("Shapes",ax,27,actionUnit,showGuides,guides!=null,false,()->{showGuides=!showGuides;rebuild(true);});
+
+        int addY=height-24;
+        button("+ Cube",4,addY,Math.max(44,left()-12),false,()->{
+            JsonObject next=history.current();try{selected=document.add(next);mutate(next);}catch(FormzException e){message=e.getMessage();}
         });
-        int row=0,count=Math.max(1,(vy()+vh()-listY()-28)/20);
-        List<Entry> cubes;
-        try {cubes=entries();}catch(FormzException e){cubes=List.of();}
-        first=Math.min(first,Math.max(0,cubes.size()-count));
-        for(int i=first;i<cubes.size() && row<count;i++,row++) {
-            Entry entry=cubes.get(i);int indent=Math.min(entry.depth()*6,left()/3);
-            button(entry.label(),4+indent,listY()+row*20,left()-6-indent,entry.index()==selected && selected>=0,()->{
-                if(entry.group()!=null) {if(!collapsed.remove(entry.group()))collapsed.add(entry.group());clearWidgets();init();}
+        List<Entry> cubes;try{cubes=entries();}catch(FormzException e){cubes=List.of();}
+        int count=outlinerCount();first=Math.min(first,outlinerMax(cubes));
+        for(int row=0;row<count && first+row<cubes.size();row++) {
+            Entry entry=cubes.get(first+row);int indent=Math.min(entry.depth()*6,Math.max(0,left()/3));
+            button(entry.label(),4+indent,listY()+row*20,Math.max(24,left()-16-indent),entry.index()==selected&&selected>=0,()->{
+                if(entry.group()!=null){if(!collapsed.remove(entry.group()))collapsed.add(entry.group());clearWidgets();init();}
                 else select(entry.index());
             });
         }
-        if(cubes.size()>count) {
-            button("<",4,vy()+vh()-20,(left()-8)/2,false,()->{first=Math.max(0,first-count);clearWidgets();init();});
-            button(">",left()/2,vy()+vh()-20,(left()-8)/2,false,()->{first+=count;clearWidgets();init();});
-        }
-        if(selected<0)return;
-        try {
-            if(uvMode) {
+
+        transformScroll=Math.min(transformScroll,transformMaxScroll());
+        if(uvMode && selected>=0) {
+            try {
                 var faces=document.faces(history.current(),selected);
-                if(faces.isEmpty())return;
-                faceIndex=Math.floorMod(faceIndex,faces.size());String side=faces.get(faceIndex);
-                button("Face: "+side,rx()+6,vy()+22,panelWidth(),false,()->{faceIndex++;clearWidgets();init();});
-                double[] uv=document.uv(history.current(),selected,side);
-                int cell=Math.max(24,(panelWidth()-4)/2);
-                for(int i=0;i<4;i++) {
-                    EditBox b=new EditBox(font,rx()+6+(i%2)*(cell+3),vy()+54+(i/2)*24,cell,20,Component.literal("UV "+i));
-                    b.setValue(Double.toString(uv[i]));uvInputs[i]=b;addRenderableWidget(b);
+                if(!faces.isEmpty()) {
+                    faceIndex=Math.floorMod(faceIndex,faces.size());String side=faces.get(faceIndex);
+                    button("Face: "+side,rx()+6,transformTop()-transformScroll,panelWidth()-8,false,()->{faceIndex++;clearWidgets();init();});
+                    double[] uv=document.uv(history.current(),selected,side);int start=transformTop()+28-transformScroll;
+                    for(int i=0;i<4;i++) {
+                        int y=start+i*23;if(y<transformTop()||y+20>transformBottom())continue;
+                        EditBox b=new EditBox(font,rx()+6,y,panelWidth()-14,20,Component.literal("UV "+(i+1)));
+                        b.setValue(Double.toString(uv[i]));uvInputs[i]=b;addRenderableWidget(b);
+                    }
+                    button("Apply UV",rx()+6,height-68,panelWidth()-14,true,!invalidTransform,false,()->applyUv(side));
                 }
-                button("Apply UV",rx()+6,vy()+106,panelWidth(),false,()->{
-                    try {double[] v=new double[4];for(int i=0;i<4;i++)v[i]=Double.parseDouble(uvInputs[i].getValue());
-                        JsonObject next=history.current();document.uv(next,selected,side,v);mutate(next);
-                    } catch(Exception e){message=e.getMessage()==null?"Invalid UV":e.getMessage();}
+            } catch(FormzException e){message=e.getMessage();}
+        } else {
+            double[][] values=null;
+            if(selected>=0)try{var tr=document.transform(history.current(),selected);values=new double[][]{tr.position(),tr.size(),document.pivot(history.current(),selected),tr.rotation()};}
+            catch(FormzException e){message=e.getMessage();}
+            int cell=Math.max(22,(panelWidth()-18)/3);
+            for(int r=0;r<4;r++)for(int a=0;a<3;a++) {
+                int y=transformTop()+r*46+16-transformScroll;
+                if(y<transformTop()||y+20>transformBottom())continue;
+                int row=r,col=a;double v=values==null?0:values[row][col];inputValues[row][col]=v;
+                invalidInputs[row][col]=values!=null&&transformDraft[row][col]!=null&&!validTransformValue(row,col,transformDraft[row][col]);
+                EditBox b=new EditBox(font,rx()+6+a*(cell+2),y,cell,20,Component.literal("XYZ".substring(a,a+1)));
+                b.setMaxLength(24);b.setValue(values==null?"":transformDraft[row][col]!=null?transformDraft[row][col]:numberText(v));
+                if(values==null){b.setEditable(false);b.active=false;}
+                else b.setResponder(text->{
+                    transformDraft[row][col]=text;transformEdited[row][col]=true;
+                    boolean good=validTransformValue(row,col,text);invalidInputs[row][col]=!good;invalidTransform=hasInvalidInput();
+                    b.setTextColor(good?0xFFFFFFFF:0xFFFF7777);message=good?"":"Enter a finite number; Size must be positive.";
                 });
-                return;
+                if(invalidInputs[row][col])b.setTextColor(0xFFFF7777);
+                inputs[row][col]=b;addRenderableWidget(b);
             }
-            var tr=document.transform(history.current(),selected);
-            double[][] values={tr.position(),tr.size(),document.pivot(history.current(),selected),tr.rotation()};
-            int cell=Math.max(20,(panelWidth()-8)/3);
-            for(int r=0;r<4;r++) for(int a=0;a<3;a++) {
-                EditBox b=new EditBox(font,rx()+6+a*(cell+2),vy()+(compact?17:27)+r*(compact?21:30),cell,18,Component.literal("XYZ".substring(a,a+1)));
-                b.setMaxLength(12);b.setValue(String.format(Locale.ROOT,"%.4f",values[r][a]).replaceAll("0+$","").replaceAll("\\.$",""));
-                inputs[r][a]=b;addRenderableWidget(b);
-            }
-            button("Apply transform",rx()+6,compact?vy()+102:vy()+139,panelWidth(),false,this::applyTransform);
-            int half=(panelWidth()-3)/2;
-            button("Copy",rx()+6,compact?height-22:vy()+161,half,false,()->{
+            invalidTransform=hasInvalidInput();
+            button("Apply Transform",rx()+6,height-72,panelWidth()-14,false,selected>=0&&!invalidTransform,false,this::applyTransform);
+            int half=(panelWidth()-17)/2;
+            button("Copy",rx()+6,height-44,half,false,selected>=0,false,()->{
                 JsonObject next=history.current();try{selected=document.duplicate(next,selected);mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
-            button("Delete",rx()+9+half,compact?height-22:vy()+161,half,false,()->{
+            button("Delete Cube",rx()+11+half,height-44,half,false,selected>=0,true,()->{
                 JsonObject next=history.current();try{document.remove(next,selected);selected=-1;mutate(next);}catch(FormzException e){message=e.getMessage();}
             });
-        } catch(FormzException e){message=e.getMessage();}
+        }
     }
-    private void select(int index){selected=index;faceIndex=0;confirmDiscard=false;clearWidgets();init();}
-    private void applyTransform() {
+    private void select(int index){selected=index;faceIndex=0;confirmDiscard=false;clearTransformDraft();clearWidgets();init();}
+    private void scrollOutlinerAt(double y) {
+        List<Entry> items;try{items=entries();}catch(FormzException e){return;}
+        int max=outlinerMax(items),travel=Math.max(1,outlinerTrackHeight()-outlinerThumbHeight(items));
+        setOutlinerScroll((int)Math.round((y-listY()-outlinerThumbHeight(items)/2.0)*max/travel));
+    }
+    private void scrollTransformAt(double y) {
+        int travel=Math.max(1,transformBottom()-transformTop()-Math.max(18,(transformBottom()-transformTop())*(transformBottom()-transformTop())/
+                Math.max(1,transformBottom()-transformTop()+transformMaxScroll())));
+        transformScroll=Math.max(0,Math.min(transformMaxScroll(),(int)Math.round((y-transformTop())*transformMaxScroll()/travel)));
+        clearWidgets();init();
+    }
+    private String numberText(double value) {
+        return String.format(Locale.ROOT,"%.2f",value).replaceAll("0+$","").replaceAll("\\.$","");
+    }
+    private boolean validTransformValue(int row,int column,String text) {
         try {
-            double[][] v=new double[4][3];
-            for(int r=0;r<4;r++)for(int a=0;a<3;a++)v[r][a]=Double.parseDouble(inputs[r][a].getValue());
+            double n=Double.parseDouble(text);if(!Double.isFinite(n))return false;
+            return row==1?n>0&&n<=1024:row==3?Math.abs(n)<=360:Math.abs(n)<=1024;
+        } catch(NumberFormatException e){return false;}
+    }
+    private boolean hasInvalidInput() {
+        for(int r=0;r<4;r++)for(int a=0;a<3;a++)if(transformDraft[r][a]!=null&&!validTransformValue(r,a,transformDraft[r][a]))return true;
+        return false;
+    }
+    private void clearTransformDraft() {
+        for(int r=0;r<4;r++)for(int a=0;a<3;a++) {transformDraft[r][a]=null;transformEdited[r][a]=false;invalidInputs[r][a]=false;}
+        invalidTransform=false;
+    }
+    private void applyTransform() {
+        if(selected<0){message="Select a cube first.";return;}
+        try {
+            if(hasInvalidInput()){invalidTransform=true;message="Fix the red transform inputs before applying.";return;}
+            var current=document.transform(history.current(),selected);
+            double[][] v={current.position().clone(),current.size().clone(),document.pivot(history.current(),selected),current.rotation().clone()};
+            for(int r=0;r<4;r++)for(int a=0;a<3;a++) {
+                String draft=transformDraft[r][a];
+                if(transformEdited[r][a]&&draft!=null)v[r][a]=Double.parseDouble(draft);
+            }
             JsonObject next=history.current();
             document.transform(next,selected,new CubeModelDocument.Transform(v[0],v[1],v[3]));
-            document.pivot(next,selected,v[2]);mutate(next);
+            document.pivot(next,selected,v[2]);scene=document.scene(next);history.replace(next);revision++;
+            clearTransformDraft();message="Transform applied.";clearWidgets();init();
         } catch(Exception e){message=e.getMessage()==null?"Invalid transform":e.getMessage();}
+    }
+    private void applyUv(String side) {
+        try {
+            double[] values=new double[4];for(int i=0;i<4;i++)values[i]=Double.parseDouble(uvInputs[i].getValue());
+            JsonObject next=history.current();document.uv(next,selected,side,values);mutate(next);
+        } catch(Exception e){message=e.getMessage()==null?"Invalid UV":e.getMessage();}
     }
     private void save() {
         Path temp=null;
@@ -283,13 +367,21 @@ final class ModelWorkspace extends Screen {
         } catch(Exception e){return null;}
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice) {
+        int backW=width<300?34:42; if(!(e.x()>=4 && e.x()<4+backW && e.y()>=4 && e.y()<24))confirmDiscard=false;
+        if(e.button()==InputConstants.MOUSE_BUTTON_LEFT && e.x()>=left()-9 && e.x()<left() && e.y()>=listY() && e.y()<height-30) {
+            dragOutlinerScroll=true;scrollDragY=e.y();scrollOutlinerAt(e.y());return true;
+        }
+        if(e.button()==InputConstants.MOUSE_BUTTON_LEFT && e.x()>=width-9 && e.x()<width && e.y()>=transformTop() && e.y()<transformBottom() && transformMaxScroll()>0) {
+            dragTransformScroll=true;scrollDragY=e.y();scrollTransformAt(e.y());return true;
+        }
+        if(uvMode && inside(e.x(),e.y()))return true;
         if(!inside(e.x(),e.y()) || preview.view()==null)return super.mouseClicked(e,twice);
         startX=lastX=e.x();startY=lastY=e.y();
         if(e.button()==InputConstants.MOUSE_BUTTON_LEFT) {
             dragGizmo=gizmo();
             dragAxis=dragGizmo==null || tool==Tool.SELECT?-1:dragGizmo.pick(e.x()-vx(),e.y()-vy(),tool==Tool.ROTATE,7);
             if(dragAxis>=0) {dragStart=history.current();history.beginGesture();dragTransform=true;return true;}
-            int pick=preview.pick(e.x()-vx(),e.y()-vy());selected=pick;faceIndex=0;
+            int pick=preview.pick(e.x()-vx(),e.y()-vy());selected=pick;faceIndex=0;clearTransformDraft();
             clearWidgets();init();
             if(pick<0){dragView=true;pan=false;}
             return true;
@@ -298,6 +390,8 @@ final class ModelWorkspace extends Screen {
         return super.mouseClicked(e,twice);
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
+        if(dragOutlinerScroll){scrollOutlinerAt(e.y());scrollDragY=e.y();return true;}
+        if(dragTransformScroll){scrollTransformAt(e.y());scrollDragY=e.y();return true;}
         if(dragTransform) {
             if(dragGizmo==null)return true;
             double units=dragGizmo.move(dragAxis,e.x()-startX,e.y()-startY)*16;
@@ -326,16 +420,29 @@ final class ModelWorkspace extends Screen {
         return super.mouseDragged(e,dx,dy);
     }
     @Override public boolean mouseReleased(MouseButtonEvent e) {
+        if(dragOutlinerScroll||dragTransformScroll){dragOutlinerScroll=dragTransformScroll=false;return true;}
         if(dragTransform){history.endGesture();dragTransform=false;dragAxis=-1;clearWidgets();init();return true;}
         if(dragView){dragView=false;return true;}return super.mouseReleased(e);
     }
     @Override public boolean mouseScrolled(double x,double y,double sx,double sy) {
+        if(x<left() && y>=listY() && y<height-30) {
+            List<Entry> items;try{items=entries();}catch(FormzException e){return true;}
+            if(outlinerMax(items)>0){setOutlinerScroll(first+(sy>0?-1:1));return true;}
+        }
+        if(x>=rx() && y>=transformTop() && y<transformBottom() && transformMaxScroll()>0) {
+            transformScroll=Math.max(0,Math.min(transformMaxScroll(),transformScroll+(sy>0?-28:28)));
+            clearWidgets();init();return true;
+        }
         if(inside(x,y)){zoom=Math.max(.2,Math.min(5,zoom*Math.pow(1.15,sy)));return true;}
         return super.mouseScrolled(x,y,sx,sy);
     }
     @Override public boolean keyPressed(KeyEvent e) {
-        if(e.hasControlDown() && e.key()==InputConstants.KEY_Z){history.undo();selected=-1;rebuild(false);return true;}
-        if(e.hasControlDown() && e.key()==InputConstants.KEY_Y){history.redo();selected=-1;rebuild(false);return true;}
+        if(confirmDiscard && e.key()!=InputConstants.KEY_ESCAPE)confirmDiscard=false;
+        if(e.key()==InputConstants.KEY_RETURN || e.key()==InputConstants.KEY_NUMPADENTER) {
+            for(var row:inputs)for(var b:row)if(b!=null&&b.isFocused()){applyTransform();return true;}
+        }
+        if(e.hasControlDown() && e.key()==InputConstants.KEY_Z){clearTransformDraft();history.undo();selected=-1;rebuild(false);return true;}
+        if(e.hasControlDown() && e.key()==InputConstants.KEY_Y){clearTransformDraft();history.redo();selected=-1;rebuild(false);return true;}
         if(e.hasControlDown() && e.key()==InputConstants.KEY_S){save();return true;}
         for(var row:inputs)for(var b:row)if(b!=null && b.isFocused())return super.keyPressed(e);
         Tool next=switch(e.key()){case InputConstants.KEY_G->Tool.MOVE;case InputConstants.KEY_S->Tool.SIZE;
@@ -346,29 +453,32 @@ final class ModelWorkspace extends Screen {
         int n=Math.min(1024,Math.max(1,(int)Math.ceil(Math.max(Math.abs(ex-x),Math.abs(ey-y)))));
         for(int i=0;i<=n;i++){int a=(int)Math.round(x+(ex-x)*i/n),b=(int)Math.round(y+(ey-y)*i/n);g.fill(a,b,a+2,b+2,color);}
     }
-    private void drawTexture(GuiGraphicsExtractor g) {
-        int x=5,y=vy()+18,side=Math.min(height>=300?64:40,left()-10);
-        g.text(font,"UV / Texture",5,vy()+5,0xFF9CAEBF,false);
-        for(int j=0;j<side;j+=8)for(int i=0;i<side;i+=8)
-            g.fill(x+i,y+j,x+Math.min(side,i+8),y+Math.min(side,j+8),
-                    ((i/8+j/8)&1)==0?0xFF303841:0xFF252C34);
-        if(texture==null) {g.text(font,"No texture",x,y+side/2-4,0xFFB9C8C1,false);return;}
+    private void drawUvCanvas(GuiGraphicsExtractor g) {
+        g.fill(vx(),vy(),vx()+vw(),vy()+vh(),0xFF222830);
+        if(texture==null){g.text(font,"No texture is assigned to this model.",vx()+12,vy()+12,0xFFB9C8C1,false);return;}
         if(uvTexture==null) {
-            int w=Math.min(256,texture.getWidth()),h=Math.min(256,texture.getHeight());
-            uvTexture=new DynamicTexture("FormZ UV",w,h,false);
-            var pixels=uvTexture.getPixels();
+            double scale=Math.min(1,1024.0/Math.max(texture.getWidth(),texture.getHeight()));
+            int w=Math.max(1,(int)(texture.getWidth()*scale)),h=Math.max(1,(int)(texture.getHeight()*scale));
+            uvTexture=new DynamicTexture("FormZ UV",w,h,false);var pixels=uvTexture.getPixels();
             for(int py=0;py<h;py++)for(int px=0;px<w;px++) {
                 int c=texture.getRGB(px*texture.getWidth()/w,py*texture.getHeight()/h);
                 pixels.setPixelABGR(px,py,(c&0xFF00FF00)|((c>>16)&255)|((c&255)<<16));
             }
             Minecraft.getInstance().getTextureManager().register(textureId,uvTexture);uvTexture.upload();
         }
-        g.blit(textureId,x,y,x+side,y+side,0,1,0,1);
-        if(uvMode && selected>=0)try {
-            var root=history.current();var faces=document.faces(root,selected);
+        int maxW=Math.max(8,vw()-32),maxH=Math.max(8,vh()-32);
+        double scale=Math.min((double)maxW/texture.getWidth(),(double)maxH/texture.getHeight());
+        int drawW=Math.max(1,(int)Math.round(texture.getWidth()*scale)),drawH=Math.max(1,(int)Math.round(texture.getHeight()*scale));
+        int x=vx()+(vw()-drawW)/2,y=vy()+(vh()-drawH)/2;
+        for(int py=0;py<drawH;py+=12)for(int px=0;px<drawW;px+=12)
+            g.fill(x+px,y+py,x+Math.min(drawW,px+12),y+Math.min(drawH,py+12),
+                    ((px/12+py/12)&1)==0?0xFF303841:0xFF252C34);
+        g.blit(textureId,x,y,x+drawW,y+drawH,0,1,0,1);
+        if(selected>=0)try {
+            var faces=document.faces(history.current(),selected);
             if(faces.isEmpty())return;
-            double[] uv=document.uv(root,selected,faces.get(Math.floorMod(faceIndex,faces.size()))),sz=document.uvSize(root);
-            double a=x+side*uv[0]/sz[0],b=y+side*uv[1]/sz[1],c=x+side*uv[2]/sz[0],d=y+side*uv[3]/sz[1];
+            double[] uv=document.uv(history.current(),selected,faces.get(Math.floorMod(faceIndex,faces.size()))),sz=document.uvSize(history.current());
+            double a=x+drawW*uv[0]/sz[0],b=y+drawH*uv[1]/sz[1],c=x+drawW*uv[2]/sz[0],d=y+drawH*uv[3]/sz[1];
             segment(g,a,b,c,b,0xFFFFD474);segment(g,c,b,c,d,0xFFFFD474);
             segment(g,c,d,a,d,0xFFFFD474);segment(g,a,d,a,b,0xFFFFD474);
         } catch(FormzException ignored) {}
@@ -379,42 +489,69 @@ final class ModelWorkspace extends Screen {
         g.fill(0,25,width,49,0xFF20262D);
         g.fill(0,50,left()+2,height-25,0xFF20262D);
         g.fill(rx()-2,50,width,height-25,0xFF20262D);
-        if(width>240)g.text(font,font.plainSubstrByWidth("FormZ / Model Editor",width-218),166,10,0xFFCDD9E5,false);
-        if(height>=200)drawTexture(g);
-        g.text(font,"OUTLINER",5,listY()-13,0xFF9CAEBF,false);
+        String title=modelTitle+(history.dirty()?" *":"");int undoX=width-(width<300?52:66)-4-42*2-6;
+        String shortTitle=clipped(title,Math.max(20,undoX-68));g.text(font,shortTitle,60,10,0xFFCDD9E5,false);
+        int titleW=Math.max(20,undoX-68);
+        if(font.width(title)>titleW && mx>=60 && mx<60+titleW && my>=4 && my<24)
+            g.setTooltipForNextFrame(font,Component.literal(title),mx,my);
+        g.text(font,"OUTLINER",5,vy()+5,0xFF9CAEBF,false);
         g.text(font,uvMode?"FACE UV":"TRANSFORM",rx()+6,vy()+5,0xFF9CAEBF,false);
-        if(selected>=0 && !uvMode) {
-            String[] labels={"Position","Size","Pivot Point","Rotation"};
-            boolean compact=height<230;
-            for(int r=0;r<4;r++)g.text(font,labels[r],rx()+6,vy()+(compact?4:16)+r*(compact?21:30),0xFFCDD9E5,false);
-        } else if(selected<0) g.text(font,"No Selection",rx()+6,vy()+28,0xFF9CAEBF,false);
-        else if(uvMode) g.text(font,"U1 / V1 / U2 / V2",rx()+6,vy()+44,0xFF9CAEBF,false);
         if(scene!=null) {
             g.enableScissor(vx(),vy(),vx()+vw(),vy()+vh());
-            preview.draw(g,vx(),vy(),vw(),vh(),bounds,camera(),scene.mesh(),texture,StructureSize.SINGLE,
-                    "model-"+revision,selected,true,grid,scene.elementIds());
-            if(showGuides)ShapeGuides.draw(g,preview.view(),vx(),vy(),guides,guideSize);
-            var gizmo=gizmo();
-            if(gizmo!=null && tool!=Tool.SELECT) {
-                int[] colors={0xFFE55B59,0xFF66C979,0xFF5999F0};
-                for(int i=0;i<3;i++) {
-                    if(tool==Tool.ROTATE) {
-                        var prev=gizmo.ring(i,0);
-                        for(int j=1;j<=64;j++) {var p=gizmo.ring(i,j*Math.PI/32);
-                            segment(g,vx()+prev.x(),vy()+prev.y(),vx()+p.x(),vy()+p.y(),colors[i]);prev=p;}
-                    } else {
-                        var o=gizmo.center();var p=gizmo.axis(i);double x=vx()+p.x(),y=vy()+p.y();
-                        segment(g,vx()+o.x(),vy()+o.y(),x,y,colors[i]);
-                        g.fill((int)x-3,(int)y-3,(int)x+4,(int)y+4,colors[i]);
+            if(uvMode) drawUvCanvas(g);
+            else {
+                preview.draw(g,vx(),vy(),vw(),vh(),bounds,camera(),scene.mesh(),texture,StructureSize.SINGLE,
+                        "model-"+revision,selected,true,grid,scene.elementIds());
+                if(showGuides)ShapeGuides.draw(g,preview.view(),vx(),vy(),guides,guideSize);
+                var gizmo=gizmo();
+                if(gizmo!=null && tool!=Tool.SELECT) {
+                    int[] colors={0xFFE55B59,0xFF66C979,0xFF5999F0};
+                    for(int i=0;i<3;i++) {
+                        if(tool==Tool.ROTATE) {
+                            var prev=gizmo.ring(i,0);
+                            for(int j=1;j<=64;j++){var p=gizmo.ring(i,j*Math.PI/32);segment(g,vx()+prev.x(),vy()+prev.y(),vx()+p.x(),vy()+p.y(),colors[i]);prev=p;}
+                        } else {
+                            var o=gizmo.center();var p=gizmo.axis(i);double px=vx()+p.x(),py=vy()+p.y();
+                            segment(g,vx()+o.x(),vy()+o.y(),px,py,colors[i]);g.fill((int)px-3,(int)py-3,(int)px+4,(int)py+4,colors[i]);
+                        }
                     }
                 }
             }
             g.disableScissor();
         }
+        if(selected<0)g.text(font,"No Selection",rx()+6,transformTop()+4,0xFF9CAEBF,false);
+        if(!uvMode) {
+            String[] labels={"Position","Size","Pivot","Rotation"};
+            for(int r=0;r<4;r++) {
+                int y=transformTop()+r*46-transformScroll;
+                if(y>=transformTop() && y+14<=transformBottom())g.text(font,labels[r],rx()+6,y,0xFFCDD9E5,false);
+            }
+        } else {
+            g.text(font,"Texture UV coordinates",rx()+6,transformTop()+3,0xFFCDD9E5,false);
+        }
+        List<Entry> items;try{items=entries();}catch(FormzException e){items=List.of();}
+        int count=outlinerCount(),track=outlinerTrackHeight(),thumb=outlinerThumbHeight(items);
+        if(items.isEmpty())g.text(font,"No cubes in model.",8,listY()+4,0xFF9CAEBF,false);
+        if(items.size()>count && track>0) {
+            int max=outlinerMax(items),ty=listY()+(track-thumb)*first/Math.max(1,max);
+            g.fill(left()-7,listY(),left()-4,listY()+track,0xFF171B20);
+            g.fill(left()-7,ty,left()-4,ty+thumb,0xFF778695);
+        }
+        if(transformMaxScroll()>0) {
+            int trackH=Math.max(1,transformBottom()-transformTop()),thumbH=Math.max(18,trackH*trackH/(trackH+transformMaxScroll()));
+            int ty=transformTop()+(trackH-thumbH)*transformScroll/transformMaxScroll();
+            g.fill(width-7,transformTop(),width-4,transformTop()+trackH,0xFF171B20);
+            g.fill(width-7,ty,width-4,ty+thumbH,0xFF778695);
+        }
         String status=message.isEmpty()?"Empty: orbit | Right: pan | Scroll: zoom":message;
         g.text(font,font.plainSubstrByWidth(status,Math.max(1,vw()-8)),vx()+4,height-17,message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
-        if(confirmDiscard)g.text(font,"Press Back again to discard changes.",6,height-28,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);
+        for(int r=0;r<4;r++)for(int a=0;a<3;a++)if(invalidInputs[r][a]&&inputs[r][a]!=null) {
+            var b=inputs[r][a];int c=0xFFFF5555;
+            g.fill(b.getX()-1,b.getY()-1,b.getRight()+1,b.getY()+1,c);g.fill(b.getX()-1,b.getBottom()-1,b.getRight()+1,b.getBottom()+1,c);
+            g.fill(b.getX()-1,b.getY(),b.getX()+1,b.getBottom(),c);g.fill(b.getRight()-1,b.getY(),b.getRight()+1,b.getBottom(),c);
+        }
+        if(confirmDiscard)g.text(font,"Press Back or Esc again to discard. Any other action keeps editing.",6,height-28,0xFFFFCC77,false);
     }
     @Override public void onClose() {
         if(history.dirty() && !confirmDiscard){confirmDiscard=true;return;}
