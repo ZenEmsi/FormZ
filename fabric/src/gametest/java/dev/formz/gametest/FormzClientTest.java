@@ -101,6 +101,7 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitTicks(60);
             context.takeScreenshot("3_world");
 
+            directionalCollisionMovement(context,world);
             gameplay(context, world);
             studio(context, world);
         }
@@ -408,6 +409,56 @@ public class FormzClientTest implements FabricClientGameTest {
         });
         studioButton(context,"Go",false);
     }
+    /** Walks into the registered 2x3 runtime collision with W from eight compass directions. */
+    private static void directionalCollisionMovement(ClientGameTestContext context,TestSingleplayerContext world) {
+        world.getServer().runCommand("fill 4 -61 4 18 -61 18 minecraft:stone");
+        String runtimeId=context.computeOnClient(c->{var entry=FormzContent.entries().stream()
+                .filter(e->e.packId().equals("live_pack")&&e.id().equals("z_collision_2x3")).findFirst().orElseThrow();
+            return BuiltInRegistries.ITEM.getKey(entry.item()).toString();});
+        world.getServer().runCommand("gamemode survival @a");
+        world.getServer().runCommand("item replace entity @a weapon.mainhand with "+runtimeId);
+        world.getServer().runCommand("tp @a 10.5 -60 9.5 0 58");
+        context.waitTicks(10);
+        context.getInput().pressKey(options->options.keyUse);
+        context.waitTicks(20);
+        double[] bounds=context.computeOnClient(c->{
+            var entry=FormzContent.entries().stream().filter(e->e.packId().equals("live_pack")&&e.id().equals("z_collision_2x3"))
+                    .findFirst().orElseThrow();
+            var block=((BlockItem)entry.item()).getBlock();int populated=0;double maxX=0,maxZ=0;
+            for(int y=0;y<2;y++)for(int z=10;z<13;z++)for(int x=10;x<12;x++) {
+                var pos=new BlockPos(x,-60+y,z);var state=c.level.getBlockState(pos);
+                if(!state.is(block))throw new AssertionError("2x3x2 test structure cell missing at "+pos+": "+state);
+                var shape=state.getCollisionShape(c.level,pos,CollisionContext.empty());
+                if(shape.isEmpty())throw new AssertionError("2x3x2 test structure cell has empty runtime collision at "+pos);
+                populated++;maxX=Math.max(maxX,shape.bounds().maxX);maxZ=Math.max(maxZ,shape.bounds().maxZ);
+            }
+            return new double[]{populated,maxX,maxZ};
+        });
+        require(bounds[0]==12&&bounds[1]==1&&bounds[2]==1,
+                "2x3x2 runtime structure or its per-cell collisions are incomplete: "+java.util.Arrays.toString(bounds));
+        String[] directions={"north","northeast","east","southeast","south","southwest","west","northwest"};
+        double[][] starts={{11,7,0},{14,8.5,45},{15,11.5,90},{14,14.5,135},
+                {11,16,180},{8,14.5,-135},{7,11.5,-90},{8,8.5,-45}};
+        for(int i=0;i<directions.length;i++) {
+            double[] start=starts[i];
+            world.getServer().runCommand("tp @a "+start[0]+" -60 "+start[1]+" "+start[2]+" 0");
+            context.waitTicks(5);
+            context.getInput().holdKey(options->options.keyUp);
+            context.waitTicks(25);
+            context.getInput().releaseKey(options->options.keyUp);
+            context.waitTicks(5);
+            double[] player=context.computeOnClient(c->{var p=c.player;return new double[]{p.getX(),p.getY(),p.getZ(),p.getBbHeight()};});
+            boolean intersects=player[0]+.3>10&&player[0]-.3<12&&player[2]+.3>10&&player[2]-.3<13
+                    &&player[1]+player[3]>-60&&player[1]<-58;
+            double dx=player[0]<10?10-player[0]:player[0]>12?player[0]-12:0;
+            double dz=player[2]<10?10-player[2]:player[2]>13?player[2]-13:0;
+            require(!intersects,"Player passed through the 2x3 collision from "+directions[i]+": "+java.util.Arrays.toString(player));
+            require(Math.sqrt(dx*dx+dz*dz)<.8,"W did not reach the collision from "+directions[i]+": "+java.util.Arrays.toString(player));
+            require(Math.abs(player[1]+60)<.05,"Player left the floor during the "+directions[i]+" collision approach");
+        }
+        world.getServer().runCommand("fill 10 -60 10 11 -59 12 air");
+        world.getServer().runCommand("fill 4 -61 4 18 -61 18 air");
+    }
     private static void studioButton(ClientGameTestContext context,String label,boolean prefix) {
         context.runOnClient(c->{
             for(var child:c.gui.screen().children()) if(child instanceof Button b) {
@@ -634,6 +685,12 @@ public class FormzClientTest implements FabricClientGameTest {
                         .append("],\"enabled\":").append(i!=3).append('}');
             }
             block.append("]}");Files.writeString(pack.resolve("blocks/z_collision_test.json"),block.toString());
+            Files.writeString(pack.resolve("blocks/z_collision_2x3.json"),"""
+                    {"id":"z_collision_2x3","name":"2x3 Collision Test","dimensions":{"width":2,"height":2,"depth":3},
+                     "model":"models/sofa.json","texture":"textures/gold.png",
+                     "collisions":[{"id":"ground","box":[0,0,0,2,1,3]},
+                                   {"id":"raised","box":[0,1,0,2,2,3]}]}
+                    """);
             for(String[] preset:new String[][]{{"z_stair_test","STAIR","1"},{"z_slab_test","SLAB","2"},{"z_full_test","FULL_BLOCK","1"}}) {
                 String json="{\"id\":\""+preset[0]+"\",\"name\":\"Preset Test\",\"model\":\"models/sofa.json\",\"texture\":\"textures/gold.png\",\"collisions\":[{\"id\":\"preset_1\",\"preset\":\""+preset[1]+"\",\"position\":"+preset[2]+"}]}";
                 Files.writeString(pack.resolve("blocks/"+preset[0]+".json"),json);
