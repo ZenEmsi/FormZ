@@ -225,12 +225,15 @@ public final class FormzScreen extends Screen {
     }
 
     private void drawTabs(GuiGraphicsExtractor g, int x, int y, int mx, int my) {
-        String[] labels = {"All", "Furniture", "Blocks", "Items", "Favorites", "Recent"};
+        String[] labels = {"All", "Furn.", "Blocks", "Items", "Fav.", "Recent"};
+        String[] fullLabels = {"All", "Furniture", "Blocks", "Items", "Favorites", "Recent"};
         for (int i = 0; i < 6; i++) {
             int tx = x + 8 + i * 46;
             boolean active = filter.ordinal() == i;
-            slotBox(g, tx, y + 28, 46, 14, active ? 0xFF9DA6C9 : SLOT);
+            slotBox(g, tx, y + 28, 44, 14, active ? 0xFF9DA6C9 : SLOT);
             g.text(font, Component.literal(labels[i]), tx + 3, y + 31, WHITE, true);
+            if (!labels[i].equals(fullLabels[i]) && inside(mx, my, tx, y + 28, 44, 14))
+                tooltip(g, fullLabels[i], mx, my);
         }
     }
 

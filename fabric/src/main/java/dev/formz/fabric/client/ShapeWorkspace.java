@@ -549,7 +549,7 @@ final class ShapeWorkspace extends Screen {
             g.fill(rx()+2,50,width,height-24,0xFF222A32);
             int activeCount=0;for(var value:list(history.current()))if(!value.getAsJsonObject().has("enabled")||value.getAsJsonObject().get("enabled").getAsBoolean())activeCount++;
             g.text(font,"Inspector · "+activeCount+"/"+list(history.current()).size()+" active",rx()+6,vy()+3,0xFFE4EDF5,false);
-            g.text(font,"COLLISIONS "+activeCount+"/"+list(history.current()).size()+" ON",5,vy()+4,0xFF9CAEBF,false);
+            g.text(font,"COLLISIONS "+activeCount+"/"+list(history.current()).size(),5,vy()+4,0xFF9CAEBF,false);
             if(selected<list(history.current()).size()) {
                 int firstLabel=54+84-settingsScroll,secondLabel=firstLabel+28;
                 if(firstLabel>=72&&firstLabel+9<=height-24)g.text(font,"Position · X   Y   Z",rx()+6,firstLabel,0xFFCDD9E5,false);
@@ -646,10 +646,9 @@ final class ShapeWorkspace extends Screen {
         g.disableScissor();
         if(seats) {
             String status=message.isEmpty()?"Drag edit | Empty orbit | Right pan | Wheel zoom":message;
-            g.text(font,font.plainSubstrByWidth(status,Math.max(1,width-8)),4,height-17,
-                    message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
+            drawStatus(g,status,4,height-17,Math.max(1,width-8),message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,mx,my);
         } else if(!message.isEmpty()) {
-            g.text(font,font.plainSubstrByWidth(message,Math.max(1,vw()-8)),vx()+4,height-17,0xFFFFCC77,false);
+            drawStatus(g,message,vx()+4,height-17,Math.max(1,vw()-8),0xFFFFCC77,mx,my);
         }
         if(discard)g.text(font,"Back again to discard",4,height-27,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);
@@ -657,6 +656,14 @@ final class ShapeWorkspace extends Screen {
     @Override public void onClose() {
         if(history.dirty() && !discard){discard=true;return;}
         minecraft.gui.setScreen(parent);
+    }
+    private void drawStatus(GuiGraphicsExtractor g,String value,int x,int y,int maxWidth,int color,int mx,int my) {
+        int widthLimit=Math.max(1,maxWidth);
+        boolean truncated=font.width(value)>widthLimit;
+        String shown=truncated?font.plainSubstrByWidth(value,Math.max(1,widthLimit-font.width("…")))+"…":value;
+        g.text(font,shown,x,y,color,false);
+        if(truncated&&mx>=x&&mx<x+widthLimit&&my>=y-2&&my<y+font.lineHeight+2)
+            g.setTooltipForNextFrame(font,Component.literal(value),mx,my);
     }
     @Override public void removed(){preview.close();super.removed();}
     @Override public boolean isPauseScreen(){return false;}

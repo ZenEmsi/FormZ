@@ -47,11 +47,16 @@ public class FormzClientTest implements FabricClientGameTest {
             context.waitForScreen(FormzScreen.class);
             context.waitTicks(5);
             context.takeScreenshot("1_menu");
+            assertResponsive(context);
 
             click(context, 0);
             context.waitTicks(10);
             String first = heldInHotbar(world, 0);
             require(first.startsWith("formz:"), "the menu did not give an item, got " + first);
+            clickPackTab(context,1);
+            require(context.computeOnClient(c->readStringField(c.gui.screen(),"filter")).equals("FURNITURE"),
+                    "Furniture tab click did not select its filter");
+            clickPackTab(context,0);
 
             addPack(context.computeOnClient(client -> FormzContent.packDirectory()));
             // Reload sits on the pack page and is drawn by the screen itself, so it is clicked by position.
@@ -439,12 +444,14 @@ public class FormzClientTest implements FabricClientGameTest {
         String[] directions={"north","northeast","east","southeast","south","southwest","west","northwest"};
         double[][] starts={{11,7,0},{14,8.5,45},{15,11.5,90},{14,14.5,135},
                 {11,16,180},{8,14.5,-135},{7,11.5,-90},{8,8.5,-45}};
-        for(int i=0;i<directions.length;i++) {
-            double[] start=starts[i];
+        double[][] alternateStarts={{10.5,6.5,0},{14.5,8,45},{15.5,10.5,90},{14.5,15,135},
+                {10.5,16.5,180},{7.5,15,-135},{6.5,10.5,-90},{7.5,8,-45}};
+        for(int pass=0;pass<2;pass++)for(int i=0;i<directions.length;i++) {
+            double[] start=(pass==0?starts:alternateStarts)[i];
             world.getServer().runCommand("tp @a "+start[0]+" -60 "+start[1]+" "+start[2]+" 0");
             context.waitTicks(5);
             context.getInput().holdKey(options->options.keyUp);
-            context.waitTicks(25);
+            context.waitTicks(pass==0?25:30);
             context.getInput().releaseKey(options->options.keyUp);
             context.waitTicks(5);
             double[] player=context.computeOnClient(c->{var p=c.player;return new double[]{p.getX(),p.getY(),p.getZ(),p.getBbHeight()};});
@@ -452,8 +459,8 @@ public class FormzClientTest implements FabricClientGameTest {
                     &&player[1]+player[3]>-60&&player[1]<-58;
             double dx=player[0]<10?10-player[0]:player[0]>12?player[0]-12:0;
             double dz=player[2]<10?10-player[2]:player[2]>13?player[2]-13:0;
-            require(!intersects,"Player passed through the 2x3 collision from "+directions[i]+": "+java.util.Arrays.toString(player));
-            require(Math.sqrt(dx*dx+dz*dz)<.8,"W did not reach the collision from "+directions[i]+": "+java.util.Arrays.toString(player));
+            require(!intersects,"Player passed through the 2x3 collision from "+directions[i]+" (start "+(pass+1)+"): "+java.util.Arrays.toString(player));
+            require(Math.sqrt(dx*dx+dz*dz)<.8,"W did not reach the collision from "+directions[i]+" (start "+(pass+1)+"): "+java.util.Arrays.toString(player));
             require(Math.abs(player[1]+60)<.05,"Player left the floor during the "+directions[i]+" collision approach");
         }
         world.getServer().runCommand("fill 10 -60 10 11 -59 12 air");
@@ -643,6 +650,19 @@ public class FormzClientTest implements FabricClientGameTest {
                 return ((Number)field.get(target)).intValue();
             }
         } catch(ReflectiveOperationException e) {throw new AssertionError("Could not read editor scroll state",e);}
+    }
+
+    private static String readStringField(Object target,String fieldName) {
+        try{var field=target.getClass().getDeclaredField(fieldName);field.setAccessible(true);return String.valueOf(field.get(target));}
+        catch(ReflectiveOperationException e){throw new AssertionError("Could not read UI field "+fieldName,e);}
+    }
+
+    private static void clickPackTab(ClientGameTestContext context,int index) {
+        context.runOnClient(c->{var screen=c.gui.screen();int x=(screen.width-290)/2,y=(screen.height-234)/2;
+            int cx=x+8+index*46+22,cy=y+35;
+            screen.mouseClicked(new MouseButtonEvent(cx,cy,new MouseButtonInfo(
+                    com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),false);
+        });
     }
 
     private static com.google.gson.JsonObject readEditorDocument(Object target) {
