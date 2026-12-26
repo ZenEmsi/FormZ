@@ -25,6 +25,7 @@ final class SoundSelector extends Screen {
     private EditBox search,custom;
     private int scroll,category;
     private String selected;
+    private boolean rebuilding;
     private final String[] groups={"All","Blocks","Entities","Items","Other"};
 
     SoundSelector(Screen parent,String initial,Consumer<String> apply) {
@@ -34,7 +35,7 @@ final class SoundSelector extends Screen {
     @Override protected void init() {
         clearWidgets();int margin=8,w=Math.max(80,width-16);
         search=new EditBox(font,margin,27,Math.max(60,w-56),20,Component.literal("Search sounds"));
-        search.setValue("");search.setResponder(v->{scroll=0;rebuild();});addRenderableWidget(search);
+        search.setValue("");search.setResponder(v->{if(!rebuilding){scroll=0;rebuild();}});addRenderableWidget(search);
         button("Play",width-62,27,54,this::preview);
         custom=new EditBox(font,margin,52,Math.max(60,w-66),20,Component.literal("Sound ID"));custom.setValue(initial);
         custom.setMaxLength(128);addRenderableWidget(custom);
@@ -73,7 +74,13 @@ final class SoundSelector extends Screen {
         if(id==null||!BuiltInRegistries.SOUND_EVENT.containsKey(id))return;
         selected=id.toString();apply.accept(selected);minecraft.gui.setScreen(parent);
     }
-    private void rebuild(){if(search!=null){String value=search.getValue();int cursor=search.getCursorPosition();init();search.setValue(value);search.setCursorPosition(cursor);}}
+    private void rebuild(){
+        if(search==null||rebuilding)return;
+        String value=search.getValue();int cursor=search.getCursorPosition();
+        rebuilding=true;
+        try{init();search.setValue(value);search.setCursorPosition(cursor);}
+        finally{rebuilding=false;}
+    }
     @Override public boolean mouseScrolled(double x,double y,double sx,double sy) {
         if(x>=4&&x<width-4&&y>=100&&y<height-34) {
             int max=Math.max(0,filtered().size()-Math.max(1,(height-146)/22));scroll=Math.max(0,Math.min(max,scroll-(int)Math.signum(sy)));rebuild();return true;

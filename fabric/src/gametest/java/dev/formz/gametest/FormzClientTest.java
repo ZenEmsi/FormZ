@@ -204,6 +204,13 @@ public class FormzClientTest implements FabricClientGameTest {
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Block Sound")),
                     "Block Sound selector did not open");
             assertResponsive(context);
+            context.runOnClient(c->{
+                for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
+                        && box.getMessage().getString().equals("Search sounds")){box.setValue("entity.");return;}
+                throw new AssertionError("Sound search field missing");
+            });
+            require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Block Sound")),
+                    "Sound search rebuild closed or crashed the selector");
             String previewSound=context.computeOnClient(c->net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.keySet().stream()
                     .filter(id->id.getNamespace().equals("minecraft")&&id.getPath().startsWith("block."))
                     .findFirst().orElseThrow().toString());
