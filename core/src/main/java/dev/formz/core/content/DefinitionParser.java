@@ -269,7 +269,15 @@ public final class DefinitionParser {
             CollisionPreset preset=CollisionPreset.parse(Json.string(c,"preset",null));
             if(c.has("preset")&&preset==null)throw new FormzException("Unknown collision preset for "+collisionId);
             List<Box> boxes;
-            if(preset!=null)boxes=preset.boxes(Json.integer(c,"position",1,1,2));
+            if(preset!=null) {
+                if(c.has("grid_position")||c.has("grid_size")) {
+                    if(!c.has("grid_position")||!c.has("grid_size"))
+                        throw new FormzException("Collision "+collisionId+" needs both grid_position and grid_size.");
+                    int[] at=integerVector(c.get("grid_position"),"collision "+collisionId+" grid_position",-1,7);
+                    int[] dimensions=integerVector(c.get("grid_size"),"collision "+collisionId+" grid_size",1,8);
+                    boxes=preset.boxes(at,dimensions);
+                } else boxes=preset.boxes(Json.integer(c,"position",1,1,2));
+            }
             else {
                 double[] v=Json.vector(c.get("box"),6,"collision "+id);
                 boxes=List.of(new Box(v[0],v[1],v[2],v[3],v[4],v[5]));

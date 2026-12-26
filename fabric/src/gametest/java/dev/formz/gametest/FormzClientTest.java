@@ -307,6 +307,14 @@ public class FormzClientTest implements FabricClientGameTest {
             assertResponsive(context);
             context.waitTicks(5);
             context.takeScreenshot("10_collision_preset_editor");
+            String collisionStateBeforeCheck=context.computeOnClient(c->readEditorDocument(c.gui.screen()).toString());
+            studioButton(context,"Detect",false);
+            studioButton(context,"Recheck",false);
+            require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).toString().equals(collisionStateBeforeCheck)),
+                    "Collision detection modified collision definitions");
+            studioButton(context,"Clear results",false);
+            studioButton(context,"Warn: On",false);
+            studioButton(context,"Warn: Off",false);
             studioButton(context,"Stair",false);
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
@@ -314,9 +322,10 @@ public class FormzClientTest implements FabricClientGameTest {
                 throw new AssertionError("Integer collision position input missing");
             });
             studioButton(context,"Apply position & size",false);
-            require(context.computeOnClient(c->!readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
-                            .get(0).getAsJsonObject().has("grid_position")),
-                    "Collision editor accepted a decimal position value");
+            require(context.computeOnClient(c->{var collision=readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
+                            .get(0).getAsJsonObject();return collision.has("grid_position")
+                            &&collision.getAsJsonArray("grid_position").get(0).getAsInt()==0;}),
+                    "Collision editor accepted a decimal position value or overwrote the previous position");
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box) {
                     String key=box.getMessage().getString();
@@ -329,7 +338,16 @@ public class FormzClientTest implements FabricClientGameTest {
             require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
                             .get(0).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==1),
                     "Integer collision position did not persist");
-            context.runOnClient(c->{for(int i=0;i<20;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
+            studioButton(context,"Duplicate",false);
+            context.runOnClient(c->{for(var child:c.gui.screen().children())if(child instanceof net.minecraft.client.gui.components.EditBox box
+                    &&box.getMessage().getString().equals("Position X")){box.setValue("0");return;}
+                throw new AssertionError("Duplicated collision position input missing");});
+            studioButton(context,"Apply position & size",false);
+            require(context.computeOnClient(c->{var collisions=readEditorDocument(c.gui.screen()).getAsJsonArray("collisions");
+                        return collisions.size()==2&&collisions.get(0).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==1
+                                &&collisions.get(1).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==0;}),
+                    "Duplicating/editing a collision changed the original collision");
+            context.runOnClient(c->{for(int i=0;i<55;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"Can Sit On Here · Off",false);
             context.runOnClient(c->{for(int i=0;i<45;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"Lock Body · On",false);

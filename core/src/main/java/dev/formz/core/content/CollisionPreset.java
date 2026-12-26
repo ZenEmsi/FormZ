@@ -4,6 +4,7 @@ import java.util.List;
 
 /** The beginner friendly, block-local collision shapes exposed by the editor. */
 public enum CollisionPreset {
+    BOX,
     STAIR,
     SLAB,
     FULL_BLOCK;
@@ -12,6 +13,7 @@ public enum CollisionPreset {
     public List<Box> boxes(int position) {
         int p = position == 2 ? 2 : 1;
         return switch (this) {
+            case BOX -> List.of(new Box(0, 0, 0, 1, 1, 1));
             case FULL_BLOCK -> List.of(new Box(0, 0, 0, 1, 1, 1));
             case SLAB -> p == 1
                     ? List.of(new Box(0, 0, 0, 1, .5, 1))

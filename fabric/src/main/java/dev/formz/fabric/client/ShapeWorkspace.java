@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import dev.formz.core.FormzException;
 import dev.formz.core.content.Box;
 import dev.formz.core.content.CollisionPreset;
+import dev.formz.core.content.CollisionDetection;
 import dev.formz.core.content.HitboxConfig;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.io.Json;
@@ -23,6 +24,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.awt.image.BufferedImage;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -44,8 +46,9 @@ final class ShapeWorkspace extends Screen {
     private EditBox range;
     private int selected,first,axis=-1;
     private int settingsScroll;
+    private CollisionDetection.Result detection;
     private Tool tool=Tool.MOVE;
-    private boolean grid=true,shapes=true,drag,orbit,pan,discard;
+    private boolean grid=true,shapes=true,showDetectionWarnings=true,drag,orbit,pan,discard;
     private double yaw=35,pitch=25,zoom=1,panX,panY,startX,startY,lastX,lastY;
     private JsonObject original;
     private TransformGizmo dragGizmo;
@@ -58,6 +61,7 @@ final class ShapeWorkspace extends Screen {
         JsonObject next=root.deepCopy();
         if(seats)ShapeDocument.prepareSeats(next);else ShapeDocument.prepareCollisions(next,size);
         history=new ProjectHistory(next);
+        if(!seats)refreshDetection();
     }
     private int left(){return Math.min(105,Math.max(66,width/6));}
     private int right(){return Math.min(238,Math.max(width<500?126:178,width/3));}
@@ -82,8 +86,19 @@ final class ShapeWorkspace extends Screen {
         else ShapeDocument.setCollision(item(root),t,size,size.height()*(root.has("height")&&root.get("height").getAsString().equals("HALF_BLOCK")?.5:1));
     }
     private void rebuild(){clearWidgets();init();}
+    private void refreshDetection() {
+        JsonObject root=history.current();
+        double maxHeight=size.height()*(root.has("height")&&root.get("height").isJsonPrimitive()
+                &&root.get("height").getAsString().equals("HALF_BLOCK")?.5:1);
+        detection=CollisionDetection.analyze(root,size,maxHeight);
+    }
+    private void detectAgain() {
+        refreshDetection();
+        message="Collision check: "+detection.errors()+" error(s), "+detection.warnings()+" warning(s).";
+        rebuild();
+    }
     private void edit(Consumer<JsonObject> action) {
-        try {JsonObject next=history.current();action.accept(next);history.replace(next);rebuild();}
+        try {JsonObject next=history.current();action.accept(next);history.replace(next);if(!seats)refreshDetection();rebuild();}
         catch(RuntimeException e){message=e.getMessage()==null?"Invalid settings":e.getMessage();}
     }
     private void button(String text,int x,int y,int w,boolean active,Runnable action) {
@@ -102,9 +117,10 @@ final class ShapeWorkspace extends Screen {
             g.text(font,s,getX()+(getWidth()-font.width(s))/2,getY()+6,0xFFE5ECF3,false);
         }
     }
-    private void choose(int i){selected=i;discard=false;message=seats?"Seat selected.":"Choose a preset and Position 1 or 2.";rebuild();}
+    private void choose(int i){selected=i;discard=false;message=seats?"Seat selected.":"Edit this collision's shape, position, and size.";rebuild();}
     private void undo(boolean redo) {
         if(redo)history.redo();else history.undo();
+        if(!seats)refreshDetection();
         selected=Math.max(0,Math.min(selected,list(history.current()).size()-1));rebuild();
     }
     private void add() {
@@ -192,13 +208,15 @@ final class ShapeWorkspace extends Screen {
     }
     private void initCollisionManager() {
         int panelX=rx()+6, panelW=pw(), top=54, row=23;
-        int viewH=Math.max(48,height-102);settingsScroll=Math.max(0,Math.min(settingsScroll,Math.max(0,232-viewH)));
+        int viewH=Math.max(48,height-102);settingsScroll=Math.max(0,Math.min(settingsScroll,Math.max(0,314-viewH)));
         JsonArray a=list(history.current());
         button("Undo",4,4,42,false,()->undo(false));button("Redo",50,4,42,false,()->undo(true));
         button("Apply",96,4,48,true,this::done);button("Back",width-48,4,44,false,this::onClose);
+        if(!a.isEmpty()&&selected<a.size())button("Duplicate",148,4,60,false,()->edit(root->
+                selected=ShapeDocument.duplicateCollision(root,selected)));
         button("? Help",width-112,4,58,false,()->{
-            String[] tips={"Add a collision, then choose its shape.","Position 1 is lower; Position 2 is upper.",
-                    "Enable sitting to create a seat on this collision.","Sit height moves the seat vertically above its surface.",
+            String[] tips={"Each collision has its own shape, integer position, and size.","Detect checks overlaps, bounds, and disabled or invalid shapes.",
+                    "Detection never changes collision data.","Sit height moves the seat vertically and may use decimals.",
                     "Lock Body keeps the rider's body facing the furniture."};
             message=tips[helpIndex++%tips.length];
         });
@@ -213,23 +231,33 @@ final class ShapeWorkspace extends Screen {
             button("↑",4,bottom-23,Math.max(20,(left()-9)/2),false,()->{first=Math.max(0,first-1);rebuild();});
             button("↓",left()/2,bottom-23,Math.max(20,(left()-9)/2),false,()->{first=Math.min(Math.max(0,a.size()-visible),first+1);rebuild();});
         }
+        int smallW=Math.max(30,(panelW-4)/2);
+        panelButton("Detect",panelX,top+18,smallW,false,this::detectAgain);
+        panelButton("Recheck",panelX+smallW+4,top+18,smallW,false,this::detectAgain);
+        panelButton("Clear results",panelX,top+41,smallW,false,()->{detection=null;message="Detection results cleared.";rebuild();});
+        panelButton(showDetectionWarnings?"Warn: On":"Warn: Off",panelX+smallW+4,top+41,smallW,showDetectionWarnings,
+                ()->{showDetectionWarnings=!showDetectionWarnings;rebuild();});
         if(a.isEmpty()||selected>=a.size())return;
         JsonObject c=item(history.current());
-        int gap=3, buttonW=Math.max(34,(panelW-2*gap)/3);CollisionPreset preset=ShapeDocument.collisionPreset(c);
-        for(CollisionPreset p:CollisionPreset.values()) {
-            int n=p.ordinal();String label=switch(p){case STAIR->"Stair";case SLAB->"Slab";case FULL_BLOCK->"Full";};
-            panelButton(label,panelX+n*(buttonW+gap),top+18,buttonW,p==preset,()->edit(root->{
+        CollisionPreset preset=ShapeDocument.collisionPreset(c);
+        int gap=3, buttonW=Math.max(22,(panelW-3*gap)/4);
+        CollisionPreset[] editorShapes={CollisionPreset.BOX,CollisionPreset.STAIR,CollisionPreset.SLAB};
+        for(int n=0;n<editorShapes.length;n++) {
+            CollisionPreset p=editorShapes[n];String label=switch(p){case BOX->"Box";case STAIR->"Stair";case SLAB->"Slab";case FULL_BLOCK->"Box";};
+            panelButton(label,panelX+n*(buttonW+gap),top+64,buttonW,p==preset||preset==CollisionPreset.FULL_BLOCK&&p==CollisionPreset.BOX,()->edit(root->{
                 JsonObject selectedCollision=item(root);int pos=ShapeDocument.collisionPosition(selectedCollision);
-                ShapeDocument.setCollisionPreset(selectedCollision,p,pos);message="Preset changed. Collision preview updated.";
+                ShapeDocument.setCollisionPreset(selectedCollision,p,pos);message="Shape changed. Collision preview updated.";
             }));
         }
-        int y=top+44;
+        panelButton(shapes?"Hide shapes":"Show shapes",panelX+3*(buttonW+gap),top+64,buttonW,shapes,
+                ()->{shapes=!shapes;rebuild();});
+        int y=top+84;
         int[] gridPosition=ShapeDocument.collisionGrid(c,"grid_position",new int[]{0,0,0});
         int[] gridSize=ShapeDocument.collisionGrid(c,"grid_size",new int[]{1,1,1});
         int cell=Math.max(22,(panelW-6)/3);
         boolean gridFieldsVisible=true;
         for(int group=0;group<2;group++) {
-            int gy=y-settingsScroll+12;
+            int gy=y-settingsScroll+10;
             gridFieldsVisible&=gy>=72&&gy+18<=height-24;
             for(int axis=0;axis<3;axis++) {
                 EditBox input=new EditBox(font,panelX+axis*(cell+3),gy,cell,18,
@@ -239,7 +267,7 @@ final class ShapeWorkspace extends Screen {
                 collisionGridInputs[group][axis]=input;
                 if(gy>=72&&gy+18<=height-24)addRenderableWidget(input);
             }
-            y+=34;
+            y+=28;
         }
         if(gridFieldsVisible)panelButton("Apply position & size",panelX,y,panelW,false,this::applyCollisionGrid);y+=row;
         boolean enabled=!c.has("enabled")||c.get("enabled").getAsBoolean();
@@ -270,9 +298,9 @@ final class ShapeWorkspace extends Screen {
             JsonObject next=history.current();
             ShapeDocument.setCollisionGrid(item(next),position,dimensions,size,
                     size.height()*(next.has("height")&&next.get("height").getAsString().equals("HALF_BLOCK")?.5:1));
-            history.replace(next);message="Position and size saved as whole blocks.";rebuild();
-        } catch(NumberFormatException e) {message="Position and size accept whole numbers only. Sit height can use decimals.";rebuild();}
-        catch(FormzException e) {message=e.getMessage();rebuild();}
+            history.replace(next);refreshDetection();message="Position and size saved as whole blocks.";rebuild();
+        } catch(NumberFormatException e) {message="Position and size accept whole numbers only. Sit height can use decimals.";}
+        catch(FormzException e) {message=e.getMessage();}
     }
     private void panelButton(String text,int x,int y,int w,boolean active,Runnable action) {
         int at=y-settingsScroll;if(at>=72&&at+20<=height-24)button(text,x,at,w,active,action);
@@ -404,7 +432,7 @@ final class ShapeWorkspace extends Screen {
             first=Math.max(0,Math.min(max,first-(int)Math.signum(sy)));rebuild();return true;
         }
         if(!seats&&x>=rx()&&x<width&&y>=vy()&&y<height-24) {
-            settingsScroll=Math.max(0,Math.min(232-Math.max(48,height-102),settingsScroll-(int)Math.signum(sy)));
+            settingsScroll=Math.max(0,Math.min(314-Math.max(48,height-102),settingsScroll-(int)Math.signum(sy)));
             rebuild();return true;
         }
         if(inside(x,y)){zoom=Math.max(.2,Math.min(5,zoom*Math.pow(1.15,sy)));return true;}
@@ -424,11 +452,11 @@ final class ShapeWorkspace extends Screen {
             g.text(font,"Collision setup",rx()+6,vy()+4,0xFFE4EDF5,false);
             g.text(font,"COLLISIONS · "+list(history.current()).size(),5,vy()+4,0xFF9CAEBF,false);
             if(selected<list(history.current()).size()) {
-                int firstLabel=54+44-settingsScroll+2,secondLabel=firstLabel+34;
+                int firstLabel=54+84-settingsScroll,secondLabel=firstLabel+28;
                 if(firstLabel>=72&&firstLabel+9<=height-24)g.text(font,"Position · X   Y   Z",rx()+6,firstLabel,0xFFCDD9E5,false);
                 if(secondLabel>=72&&secondLabel+9<=height-24)g.text(font,"Size · X   Y   Z",rx()+6,secondLabel,0xFFCDD9E5,false);
             }
-            int scrollMax=Math.max(0,232-Math.max(48,height-102));
+            int scrollMax=Math.max(0,314-Math.max(48,height-102));
             if(scrollMax>0) {
                 int trackY=72,trackH=Math.max(1,height-102),thumb=Math.max(18,trackH*trackH/(trackH+scrollMax));
                 int thumbY=trackY+(trackH-thumb)*settingsScroll/scrollMax;
@@ -450,7 +478,11 @@ final class ShapeWorkspace extends Screen {
             var cells=size.cells(0);
             for(int i=0;i<a.size();i++)try {
                 JsonObject o=a.get(i).getAsJsonObject();boolean enabled=!o.has("enabled") || o.get("enabled").getAsBoolean();
-                int color=i==selected?0xFFFFD474:!enabled?0xFF66717A:seats?0xFFEA82C8:0xFF70B9F0;
+                String id=o.has("id")?o.get("id").getAsString():"Collision "+(i+1);
+                List<CollisionDetection.Issue> issues=!seats&&detection!=null?detection.forCollision(id):List.of();
+                boolean error=showDetectionWarnings&&issues.stream().anyMatch(v->v.severity()==CollisionDetection.Severity.ERROR);
+                boolean warning=showDetectionWarnings&&issues.stream().anyMatch(v->v.severity()==CollisionDetection.Severity.WARNING);
+                int color=i==selected?0xFFFFD474:!enabled?0xFF66717A:error?0xFFE85B5B:warning?0xFFFFB45C:seats?0xFFEA82C8:0xFF70B9F0;
                 if(seats) {
                     double[] p=Json.vector(o.get("position"),3,"position");
                     wire(g,new double[]{p[0]-.09,p[1]-.04,p[2]-.09,.18,.08,.18},0,color);
@@ -465,8 +497,8 @@ final class ShapeWorkspace extends Screen {
                 } else {
                     CollisionPreset preset=ShapeDocument.collisionPreset(o);
                     if(o.has("preset")) {
-                        int shapeColor=i==selected?0xFFFFD474:switch(preset) {
-                            case STAIR -> 0xFFB58BFA;case SLAB -> 0xFFFFB45C;case FULL_BLOCK -> 0xFF70B9F0;
+                        int shapeColor=i==selected?0xFFFFD474:!enabled?0xFF66717A:error?0xFFE85B5B:warning?0xFFFFB45C:switch(preset) {
+                            case BOX,FULL_BLOCK -> 0xFF70B9F0;case STAIR -> 0xFFB58BFA;case SLAB -> 0xFFFFB45C;
                         };
                         for(Box b:ShapeDocument.collisionBoxes(o))
                             wire(g,new double[]{b.minX(),b.minY(),b.minZ(),b.maxX()-b.minX(),b.maxY()-b.minY(),b.maxZ()-b.minZ()},0,enabled?shapeColor:0xFF66717A);
@@ -478,6 +510,24 @@ final class ShapeWorkspace extends Screen {
                     } else {
                         double[] t=ShapeDocument.boxTransform(o);
                         wire(g,new double[]{t[0],t[1],t[2],t[3],t[4],t[5]},t[6],color);
+                    }
+                    if(enabled&&(error||warning)) {
+                        Box markBox;
+                        if(o.has("preset")) {
+                            List<Box> boxes=ShapeDocument.collisionBoxes(o);
+                            double minX=boxes.stream().mapToDouble(Box::minX).min().orElse(0);
+                            double minZ=boxes.stream().mapToDouble(Box::minZ).min().orElse(0);
+                            double maxX=boxes.stream().mapToDouble(Box::maxX).max().orElse(1);
+                            double maxZ=boxes.stream().mapToDouble(Box::maxZ).max().orElse(1);
+                            double maxY=boxes.stream().mapToDouble(Box::maxY).max().orElse(1);
+                            markBox=new Box(minX,0,minZ,maxX,maxY,maxZ);
+                        } else {
+                            double[] t=ShapeDocument.boxTransform(o);
+                            markBox=new HitboxConfig("marker",HitboxConfig.Kind.COLLISION,
+                                    new Box(t[0],t[1],t[2],t[0]+t[3],t[1]+t[4],t[2]+t[5]),t[6],0,0,0,true).bounds();
+                        }
+                        var mark=project((markBox.minX()+markBox.maxX())/2,markBox.maxY(),(markBox.minZ()+markBox.maxZ())/2);
+                        g.text(font,error?"×":"!",vx()+(int)mark.x()-3,vy()+(int)mark.y()-8,error?0xFFFF5E5E:0xFFFFC65B,false);
                     }
                 }
             }catch(Exception ignored){}
@@ -494,8 +544,12 @@ final class ShapeWorkspace extends Screen {
             }
         }
         g.disableScissor();
-        String status=message.isEmpty()?(seats?"Drag edit | Empty orbit | Right pan | Wheel zoom":"Drag to orbit · Right-drag to pan · Wheel to zoom"):message;
-        g.text(font,font.plainSubstrByWidth(status,Math.max(1,width-8)),4,height-17, message.isEmpty()?0xFF9CAEBF:0xFFFFCC77,false);
+        String status=message.isEmpty()?(seats?"Drag edit | Empty orbit | Right pan | Wheel zoom":
+                detection==null?"Drag to orbit · Right-drag to pan · Wheel to zoom":
+                        "Detection · "+detection.errors()+" error(s) · "+detection.warnings()+" warning(s)"):message;
+        int statusColor=!message.isEmpty()?0xFFFFCC77:detection!=null&&detection.errors()>0?0xFFFF7777:
+                detection!=null&&detection.warnings()>0?0xFFFFC65B:0xFF9CAEBF;
+        g.text(font,font.plainSubstrByWidth(status,Math.max(1,width-8)),4,height-17,statusColor,false);
         if(discard)g.text(font,"Back again to discard",4,height-27,0xFFFFCC77,false);
         super.extractRenderState(g,mx,my,delta);
     }

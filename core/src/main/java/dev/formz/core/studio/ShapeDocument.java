@@ -71,7 +71,6 @@ public final class ShapeDocument {
             return;
         }
         JsonArray collisions=new JsonArray();
-        boolean hadLegacyCollision=root.has("collision");
         if(root.has("collision")) {
             for(var e:root.getAsJsonArray("collision")) addCollision(collisions,"collision_"+(collisions.size()+1),e.getAsJsonArray(),true);
             root.remove("collision");
@@ -92,10 +91,6 @@ public final class ShapeDocument {
             }
             root.add("hitboxes",keep);
         }
-        if(collisions.isEmpty()&&!hadLegacyCollision) {
-            JsonArray full=vector(0,0,0,size.width(),collisionHeight(root,size),size.depth());
-            addCollision(collisions,"collision_1",full,true);
-        }
         root.add("collisions",collisions);
     }
     private static void addCollision(JsonArray list,String name,JsonArray box,boolean enabled) {
@@ -110,7 +105,7 @@ public final class ShapeDocument {
         JsonArray list=root.getAsJsonArray("collisions");
         if(list.size()>=216)throw new IllegalArgumentException("Maximum 216 collision boxes.");
         JsonObject c=new JsonObject();c.addProperty("id",uniqueId(list,"collision"));
-        c.addProperty("preset",CollisionPreset.FULL_BLOCK.name());c.addProperty("position",1);
+        c.addProperty("preset",CollisionPreset.BOX.name());
         c.add("grid_position",vector(0,0,0));c.add("grid_size",vector(1,1,1));
         c.addProperty("can_sit_on_here",false);c.addProperty("sit_height",0);c.addProperty("lock_body",true);
         c.add("box",vector(0,0,0,1,1,1));c.addProperty("enabled",true);list.add(c);return list.size()-1;
@@ -183,9 +178,6 @@ public final class ShapeDocument {
         if(bounds.minX() < -side||bounds.minY() < -1e-9||bounds.minZ() < -side||bounds.maxX()>size.width()+side||bounds.maxY()>maxHeight+1e-9||bounds.maxZ()>size.depth()+side)
             throw new FormzException("Collision may reach at most 1 block past the sides of the structure.");
         c.add("box",vector(t[0],t[1],t[2],t[0]+t[3],t[1]+t[4],t[2]+t[5]));c.addProperty("rotation",t[6]);
-    }
-    private static double collisionHeight(JsonObject root,StructureSize size) {
-        return size.height()*(root.has("height")&&root.get("height").getAsString().equals("HALF_BLOCK")?.5:1);
     }
     public static int addBox(JsonObject root,String type) {
         JsonArray list=array(root,"hitboxes");

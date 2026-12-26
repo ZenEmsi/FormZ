@@ -407,7 +407,7 @@ final class StudioEditor extends Screen {
             panelButton("Browse pack assets",x,y,w,this::openPackAssets,"Choose an existing model or texture from this pack.");y+=30;
             soundPicker(x,y,w);y+=28;
             panelLabel("Collision and use",x,y);y+=17;
-            panelButton("Detect collision",x,y,w,()->{detectCollision(true);refresh();},"Estimate a supported preset from the imported model.");y+=24;
+            panelButton("Detect collision",x,y,w,()->{detectCollision();refresh();},"Estimate a supported preset from the imported model.");y+=24;
             panelButton("Collision & sitting editor",x,y,w,()->openShapes(false),"Manage collision presets, position, sitting and Lock Body.");y+=34;
             panelLabel("Use behavior",x,y);
             panelButton("Configure on-use actions · "+actionCount("on_use"),x,y,w,
@@ -446,7 +446,7 @@ final class StudioEditor extends Screen {
         int offset=panelScroll;
         if(page==2) {
             soundPicker(x,82,w);
-            button("Detect collision",x,109-offset,w,()->{ detectCollision(true); refresh(); },"Estimate a supported preset from the imported model.");
+            button("Detect collision",x,109-offset,w,()->{ detectCollision(); refresh(); },"Estimate a supported preset from the imported model.");
             button("Collision & sitting editor",x,133-offset,w,()->openShapes(false));
             button("Shape details",x,167-offset,w,()->minecraft.gui.setScreen(new HitboxEditor()));
         } else if(page==3) {
@@ -1263,11 +1263,14 @@ final class StudioEditor extends Screen {
     private void generateCollision() {
         JsonObject next=history.current();
         if(hasCollisionData(next)) return;
-        detectCollision(false);
+        detectCollision();
     }
-    private void detectCollision(boolean replace) {
+    private void detectCollision() {
         JsonObject next=history.current();
-        if(!replace && hasCollisionData(next)) return;
+        if(!next.has("collisions")&&next.has("collision"))
+            dev.formz.core.studio.ShapeDocument.prepareCollisions(next,dimensions());
+        JsonArray existing=next.has("collisions")&&next.get("collisions").isJsonArray()
+                ?next.getAsJsonArray("collisions"):new JsonArray();
         updatePreview();
         if(mesh==null) {message="Import a model before detecting collision.";return;}
         boolean clipped;
@@ -1275,27 +1278,44 @@ final class StudioEditor extends Screen {
             var fitted=ModelCollisionFit.fit(mesh.bounds(),dimensions(),
                     value(f("height","text")).equals("HALF_BLOCK")?HeightMode.HALF_BLOCK:HeightMode.FULL_BLOCK);
             var box=fitted.collision();
-            JsonArray boxes=new JsonArray();JsonObject detected=new JsonObject();
-            detected.addProperty("id","detected_1");
-            boolean slab=box.maxY()-box.minY()<=.55;
-            detected.addProperty("preset",slab?"SLAB":"FULL_BLOCK");
-            detected.addProperty("position",slab&&box.minY()>=.25?2:1);
-            detected.addProperty("enabled",true);detected.addProperty("can_sit_on_here",false);
-            detected.addProperty("sit_height",0);detected.addProperty("lock_body",true);boxes.add(detected);
-            next.remove("collision");
-            next.remove("collisions");
-            if(next.has("hitboxes")) {
-                JsonArray keep=new JsonArray();for(var e:next.getAsJsonArray("hitboxes")) {
-                    JsonObject hitbox=e.getAsJsonObject();
-                    if(!hitbox.has("type")||!hitbox.get("type").getAsString().equals("COLLISION"))keep.add(hitbox.deepCopy());
+            JsonObject detected=null;int detectedIndex=-1;
+            for(int i=0;i<existing.size();i++) {
+                JsonObject candidate=existing.get(i).getAsJsonObject();
+                if(candidate.has("auto_detected")&&candidate.get("auto_detected").getAsBoolean()) {
+                    detected=candidate;detectedIndex=i;break;
                 }
-                next.add("hitboxes",keep);
             }
-            next.add("collisions",boxes);
+            if(detected==null) {
+                detected=new JsonObject();String id="detected_1";int suffix=2;
+                boolean occupied=true;
+                while(occupied) {
+                    occupied=false;
+                    for(var e:existing)if(e.isJsonObject()&&e.getAsJsonObject().has("id")
+                            &&id.equals(e.getAsJsonObject().get("id").getAsString())){occupied=true;id="detected_"+suffix++;break;}
+                }
+                detected.addProperty("id",id);detected.addProperty("auto_detected",true);
+            }
+            detected.remove("box");detected.remove("rotation");
+            detected.remove("grid_position");detected.remove("grid_size");
+            boolean slab=box.maxY()-box.minY()<=.55;
+            int minX=(int)Math.floor(box.minX()),minZ=(int)Math.floor(box.minZ());
+            int maxX=(int)Math.ceil(box.maxX()),maxZ=(int)Math.ceil(box.maxZ());
+            detected.addProperty("preset",slab?"SLAB":"BOX");
+            detected.add("grid_position",new JsonArray());
+            JsonArray position=detected.getAsJsonArray("grid_position");position.add(minX);position.add(slab?0:(int)Math.floor(box.minY()));position.add(minZ);
+            JsonArray dimensions=new JsonArray();dimensions.add(Math.max(1,maxX-minX));
+            dimensions.add(slab?1:Math.max(1,(int)Math.ceil(box.maxY())-(int)Math.floor(box.minY())));
+            dimensions.add(Math.max(1,maxZ-minZ));detected.add("grid_size",dimensions);
+            detected.addProperty("enabled",true);detected.addProperty("can_sit_on_here",false);
+            detected.addProperty("sit_height",0);detected.addProperty("lock_body",true);
+            if(detectedIndex<0)existing.add(detected);
+            else existing.set(detectedIndex,detected);
+            next.remove("collision");next.add("collisions",existing);
             clipped=fitted.clipped();
         } catch(FormzException e) {message=e.getMessage();return;}
         replaceHistory(next); armed=false;
-        message=clipped?"Collision preset estimated; model extends beyond the supported bounds.":"Collision preset estimated from model height.";
+        message=clipped?"Added or updated the detected collision; the model extends beyond supported bounds.":
+                "Added or updated one detected collision. Other collision shapes were preserved.";
     }
     private void save() {
         if (!invalid.isEmpty()) { message = invalid.values().iterator().next(); return; }

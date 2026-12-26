@@ -3,6 +3,7 @@ package dev.formz.core;
 import com.google.gson.JsonObject;
 import dev.formz.core.content.StructureSize;
 import dev.formz.core.content.CollisionPreset;
+import dev.formz.core.content.CollisionDetection;
 import dev.formz.core.content.DefinitionParser;
 import dev.formz.core.studio.ShapeDocument;
 import dev.formz.core.studio.TransformGizmo;
@@ -115,6 +116,42 @@ public class ShapeDocumentTest {
         assertEquals(.75,parsed.sitting().points().getFirst().position().y(),0);
         collision.add("grid_position",vector(0,1.2,0));
         assertThrows(FormzException.class,()->DefinitionParser.block(root));
+    }
+    @Test public void collisionDetectionFindsMissingDisabledInvalidBoundsAndOverlapsWithoutMutating() {
+        JsonObject root=new JsonObject();root.add("collisions",new com.google.gson.JsonArray());
+        var missing=CollisionDetection.analyze(root,StructureSize.SINGLE,1);
+        assertEquals(CollisionDetection.Code.MISSING,missing.issues().getFirst().code());
+
+        var list=root.getAsJsonArray("collisions");
+        JsonObject first=gridCollision("first",0,0,0,2,1,1);
+        JsonObject overlap=gridCollision("overlap",1,0,0,1,1,1);
+        JsonObject disabled=gridCollision("disabled",0,0,0,1,1,1);disabled.addProperty("enabled",false);
+        JsonObject outside=gridCollision("outside",0,0,0,2,1,1);
+        outside.add("grid_position",ShapeDocument.vector(2,0,0));
+        JsonObject malformed=gridCollision("fraction",0,0,0,1,1,1);
+        malformed.add("grid_position",ShapeDocument.vector(.5,0,0));
+        list.add(first);list.add(overlap);list.add(disabled);list.add(outside);list.add(malformed);
+        String before=root.toString();
+        var result=CollisionDetection.analyze(root,new StructureSize(2,1,1),1);
+        assertTrue(result.issues().stream().anyMatch(i->i.code()==CollisionDetection.Code.OVERLAP));
+        assertTrue(result.issues().stream().anyMatch(i->i.code()==CollisionDetection.Code.DISABLED));
+        assertTrue(result.issues().stream().anyMatch(i->i.code()==CollisionDetection.Code.OUT_OF_BOUNDS));
+        assertTrue(result.issues().stream().anyMatch(i->i.code()==CollisionDetection.Code.INVALID));
+        assertEquals(before,root.toString());
+    }
+    @Test public void collisionDetectionFlagsDuplicateIdsAndBoxPresetScalesAllAxes() {
+        JsonObject root=new JsonObject();var list=new com.google.gson.JsonArray();root.add("collisions",list);
+        JsonObject a=gridCollision("same",1,0,1,3,2,2),b=gridCollision("same",0,0,0,1,1,1);
+        list.add(a);list.add(b);
+        var result=CollisionDetection.analyze(root,new StructureSize(4,2,4),2);
+        assertTrue(result.issues().stream().anyMatch(i->i.code()==CollisionDetection.Code.DUPLICATE_ID));
+        var boxes=ShapeDocument.collisionBoxes(a);
+        assertEquals(1,boxes.size());assertEquals(4,boxes.getFirst().maxX(),0);
+        assertEquals(2,boxes.getFirst().maxY(),0);assertEquals(3,boxes.getFirst().maxZ(),0);
+    }
+    private static JsonObject gridCollision(String id,int x,int y,int z,int sx,int sy,int sz) {
+        JsonObject c=new JsonObject();c.addProperty("id",id);c.addProperty("preset","BOX");
+        c.add("grid_position",ShapeDocument.vector(x,y,z));c.add("grid_size",ShapeDocument.vector(sx,sy,sz));return c;
     }
     private static com.google.gson.JsonArray vector(double x,double y,double z) {
         var result=new com.google.gson.JsonArray();result.add(x);result.add(y);result.add(z);return result;
