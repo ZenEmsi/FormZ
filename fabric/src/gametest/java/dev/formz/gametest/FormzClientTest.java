@@ -305,23 +305,27 @@ public class FormzClientTest implements FabricClientGameTest {
             require(context.computeOnClient(c->c.gui.screen().getTitle().getString().equals("Collision Manager")),
                     "Collision manager did not open");
             assertResponsive(context);
+            studioButton(context,"Reset",true);
+            studioButton(context,"Grid",true);studioButton(context,"Grid",true);
+            studioButton(context,"Shapes",true);studioButton(context,"Shapes",true);
+            studioButton(context,"Collision 1",false);
             context.waitTicks(5);
             context.takeScreenshot("10_collision_preset_editor");
             String collisionStateBeforeCheck=context.computeOnClient(c->readEditorDocument(c.gui.screen()).toString());
-            studioButton(context,"Detect",false);
-            studioButton(context,"Recheck",false);
+            studioButton(context,"Detect",true);
+            studioButton(context,"Recheck",true);
             require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).toString().equals(collisionStateBeforeCheck)),
                     "Collision detection modified collision definitions");
-            studioButton(context,"Clear results",false);
-            studioButton(context,"Warn: On",false);
-            studioButton(context,"Warn: Off",false);
+            studioButton(context,"Clear",true);
+            studioButton(context,"Warn",true);
+            studioButton(context,"Warn",true);
             studioButton(context,"Stair",false);
             context.runOnClient(c->{
                 for(var child:c.gui.screen().children()) if(child instanceof net.minecraft.client.gui.components.EditBox box
                         &&box.getMessage().getString().equals("Position X")){box.setValue("1.2");return;}
                 throw new AssertionError("Integer collision position input missing");
             });
-            studioButton(context,"Apply position & size",false);
+            studioButton(context,"Apply Changes",false);
             require(context.computeOnClient(c->{var collision=readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
                             .get(0).getAsJsonObject();return collision.has("grid_position")
                             &&collision.getAsJsonArray("grid_position").get(0).getAsInt()==0;}),
@@ -334,25 +338,31 @@ public class FormzClientTest implements FabricClientGameTest {
                     else if(key.startsWith("Size "))box.setValue("1");
                 }
             });
-            studioButton(context,"Apply position & size",false);
+            studioButton(context,"Apply Changes",false);
             require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("collisions")
                             .get(0).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==1),
                     "Integer collision position did not persist");
+            String beforePreviewToggle=context.computeOnClient(c->readEditorDocument(c.gui.screen()).toString());
+            context.runOnClient(c->{for(int i=0;i<55;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
+            studioButton(context,"Preview Visible",false);
+            studioButton(context,"Preview Hidden",false);
+            require(context.computeOnClient(c->readEditorDocument(c.gui.screen()).toString().equals(beforePreviewToggle)),
+                    "Preview visibility toggles changed collision data");
             studioButton(context,"Duplicate",false);
             context.runOnClient(c->{for(var child:c.gui.screen().children())if(child instanceof net.minecraft.client.gui.components.EditBox box
                     &&box.getMessage().getString().equals("Position X")){box.setValue("0");return;}
                 throw new AssertionError("Duplicated collision position input missing");});
-            studioButton(context,"Apply position & size",false);
+            studioButton(context,"Apply Changes",false);
             require(context.computeOnClient(c->{var collisions=readEditorDocument(c.gui.screen()).getAsJsonArray("collisions");
                         return collisions.size()==2&&collisions.get(0).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==1
                                 &&collisions.get(1).getAsJsonObject().getAsJsonArray("grid_position").get(0).getAsInt()==0;}),
                     "Duplicating/editing a collision changed the original collision");
-            context.runOnClient(c->{for(int i=0;i<55;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
+            context.runOnClient(c->{for(int i=0;i<65;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"Can Sit On Here · Off",false);
             context.runOnClient(c->{for(int i=0;i<45;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
             studioButton(context,"Lock Body · On",false);
             assertResponsive(context);
-            for(int i=0;i<35;i++)studioButton(context,"+ Add collision",false);
+            for(int i=0;i<35;i++)studioButtonAny(context,"Add Collision","+ Add");
             context.runOnClient(c->{
                 var screen=c.gui.screen();
                 screen.mouseScrolled(10,110,0,-1);
@@ -360,9 +370,9 @@ public class FormzClientTest implements FabricClientGameTest {
             require(context.computeOnClient(c->readInt(c.gui.screen(),"first"))>0,
                     "Collision list mouse-wheel scrolling did not advance");
             context.runOnClient(c->{for(int i=0;i<94;i++)c.gui.screen().mouseScrolled(c.gui.screen().width-5,110,0,-1);});
-            studioButton(context,"− Remove collision",false);
+            studioButton(context,"Remove Collision",false);
             context.takeScreenshot("10_collision_preset_editor_scrolled");
-            studioButton(context,"Apply",false);
+            studioButton(context,"Apply & Close",false);
             var multiCollisions=context.computeOnClient(c->readEditorDocument(c.gui.screen()).getAsJsonArray("collisions").deepCopy());
             require(multiCollisions.size()>=35,"Collision manager did not preserve independent preset definitions");
             var collisionIds=new java.util.HashSet<String>();
@@ -402,6 +412,15 @@ public class FormzClientTest implements FabricClientGameTest {
             String buttons=c.gui.screen().children().stream().filter(child->child instanceof Button).map(child->((Button)child).getMessage().getString()).toList().toString();
             throw new AssertionError("Missing Studio button: "+label+" on "+c.gui.screen().getTitle().getString()+"; buttons="+buttons);
         });
+    }
+    private static void studioButtonAny(ClientGameTestContext context,String... labels) {
+        context.runOnClient(c->{for(var child:c.gui.screen().children())if(child instanceof Button b) {
+            String text=b.getMessage().getString();
+            for(String label:labels)if(text.equals(label)){b.onPress(new KeyEvent(0,0,0));return;}
+        }
+        String buttons=c.gui.screen().children().stream().filter(child->child instanceof Button)
+                .map(child->((Button)child).getMessage().getString()).toList().toString();
+        throw new AssertionError("Missing Studio button from "+java.util.Arrays.toString(labels)+"; buttons="+buttons);});
     }
     private static void assertResponsive(ClientGameTestContext context) {
         context.runOnClient(c->{
